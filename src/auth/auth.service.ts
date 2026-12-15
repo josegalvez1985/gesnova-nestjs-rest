@@ -1,0 +1,342 @@
+import {
+  ConflictException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  UnauthorizedException,
+} from "@nestjs/common";
+import * as bcrypt from "bcryptjs";
+import { createHash, randomBytes } from "crypto";
+import { PoolClient } from "pg";
+import { DatabaseService } from "../database/database.service";
+import { LoginDto, RegisterDto } from "./dto/auth.dto";
+
+type UserRow = {
+  usuario_id: string | number;
+  nombre: string;
+  username: string;
+  email: string;
+  password_hash: string | null;
+  intentos_fallidos: string | number;
+  bloqueado_hasta: Date | string | null;
+  estado: string;
+  rol: string;
+  empresa_id: string | number;
+  empresa: string;
+};
+
+type Profile = {
+  id: number;
+  nombre: string;
+  username: string;
+  email: string;
+  rol: string;
+  empresa_id: number;
+  empresa: string;
+  cambiar_clave: boolean;
+};
+
+type LoginResponse = {
+  token: string;
+  vence_en: string;
+  usuario: Profile;
+};
+
+@Injectable()
+export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+  private readonly dummyHash = bcrypt.hashSync("dummy-password", 12);
+
+  constructor(private readonly databaseService: DatabaseService) {}
+
+  async register(dto: RegisterDto): Promise<{ email: string }> {
+    const passwordHash = await bcrypt.hash(dto.clave, 12);
+    const client = await this.databaseService.getClient();
+    let transactionComplete = false;
+
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "INSERT INTO gesnova.roles (nombre) VALUES ('Administrador') ON CONFLICT (nombre) DO NOTHING",
+      );
+
+      const role = await client.query(
+        "SELECT rol_id FROM gesnova.roles WHERE nombre = 'Administrador'",
+      );
+      if (!role.rows[0]) {
+        throw new InternalServerErrorException({
+          error: "No se pudo preparar el rol de administrador",
+        });
+      }
+
+      if (dto.ruc) {
+        const existingRuc = await client.query(
+          "SELECT 1 FROM gesnova.empresas WHERE ruc = $1",
+          [dto.ruc],
+        );
+        if (existingRuc.rows[0]) {
+          throw new ConflictException({
+            error: "Ya existe una empresa con ese RUC",
+          });
+        }
+      }
+
+      const existingUsername = await client.query(
+        "SELECT 1 FROM gesnova.usuarios WHERE LOWER(username) = LOWER($1)",
+        [dto.username],
+      );
+      if (existingUsername.rows[0]) {
+        throw new ConflictException({
+          error: "Ese nombre de usuario ya está en uso",
+        });
+      }
+
+      const existingEmail = await client.query(
+        "SELECT 1 FROM gesnova.usuarios WHERE LOWER(email) = LOWER($1)",
+        [dto.email],
+      );
+      if (existingEmail.rows[0]) {
+        throw new ConflictException({
+          error: "Ya existe una cuenta con ese correo",
+        });
+      }
+
+      const company = await client.query(
+        `INSERT INTO gesnova.empresas
+         (nombre_comercial, ruc, moneda, zona_horaria)
+         VALUES ($1, $2, $3, $4)
+         RETURNING empresa_id`,
+        [dto.empresa, dto.ruc || null, dto.moneda, dto.zona_horaria],
+      );
+      const empresaId = company.rows[0].empresa_id as string | number;
+
+      const user = await client.query(
+        `INSERT INTO gesnova.usuarios
+         (empresa_id, rol_id, nombre, username, email, password_hash, estado)
+         VALUES ($1, $2, $3, $4, $5, $6, 'Activo')
+         RETURNING usuario_id`,
+        [
+          empresaId,
+          role.rows[0].rol_id,
+          dto.nombre,
+          dto.username,
+          dto.email,
+          passwordHash,
+        ],
+      );
+      const usuarioId = user.rows[0].usuario_id as string | number;
+
+      await client.query(
+        `INSERT INTO gesnova.bitacora
+         (empresa_id, usuario_id, descripcion, tono)
+         VALUES ($1, $2, $3, 'success')`,
+        [empresaId, usuarioId, `Empresa registrada: ${dto.empresa}`],
+      );
+
+      await client.query("COMMIT");
+      transactionComplete = true;
+      return { email: dto.email };
+    } catch (error) {
+      if (!transactionComplete) {
+        await this.rollback(client);
+      }
+
+      if (this.isUniqueViolation(error)) {
+        throw new ConflictException({
+          error: "Ya existe una cuenta o empresa con esos datos",
+        });
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async login(dto: LoginDto): Promise<LoginResponse> {
+    const client = await this.databaseService.getClient();
+    let transactionComplete = false;
+
+    try {
+      await client.query("BEGIN");
+      const ident = dto.usuario.toLowerCase();
+      const result = await client.query(
+        `SELECT u.usuario_id, u.nombre, u.username, u.email,
+                u.password_hash, u.intentos_fallidos, u.bloqueado_hasta,
+                u.estado, r.nombre AS rol,
+                e.empresa_id, e.nombre_comercial AS empresa
+           FROM gesnova.usuarios u
+           JOIN gesnova.roles r ON r.rol_id = u.rol_id
+           JOIN gesnova.empresas e ON e.empresa_id = u.empresa_id
+          WHERE ($1 LIKE '%@%' AND LOWER(u.email) = $1)
+             OR ($1 NOT LIKE '%@%' AND LOWER(u.username) = $1)
+          FOR UPDATE OF u`,
+        [ident],
+      );
+
+      const row = result.rows[0] as UserRow | undefined;
+      if (!row) {
+        await bcrypt.compare(dto.clave, this.dummyHash);
+        throw new UnauthorizedException({
+          error: "Usuario o contraseña incorrectos",
+        });
+      }
+
+      if (
+        row.bloqueado_hasta &&
+        new Date(row.bloqueado_hasta).getTime() > Date.now()
+      ) {
+        throw new UnauthorizedException({
+          error:
+            "Ingreso bloqueado por 5 intentos fallidos. Probá de nuevo en 15 minutos.",
+        });
+      }
+
+      const valid = await bcrypt.compare(
+        dto.clave,
+        row.password_hash || this.dummyHash,
+      );
+      if (!valid) {
+        const attempts = Number(row.intentos_fallidos) + 1;
+        if (attempts >= 5) {
+          await client.query(
+            `UPDATE gesnova.usuarios
+                SET intentos_fallidos = 0,
+                    bloqueado_hasta = NOW() + INTERVAL '15 minutes'
+              WHERE usuario_id = $1`,
+            [row.usuario_id],
+          );
+        } else {
+          await client.query(
+            `UPDATE gesnova.usuarios
+                SET intentos_fallidos = $1
+              WHERE usuario_id = $2`,
+            [attempts, row.usuario_id],
+          );
+        }
+        await client.query("COMMIT");
+        transactionComplete = true;
+        throw new UnauthorizedException({
+          error: "Usuario o contraseña incorrectos",
+        });
+      }
+
+      if (row.estado === "Suspendido") {
+        throw new UnauthorizedException({
+          error:
+            "Tu cuenta está suspendida. Comunicate con el administrador de tu empresa.",
+        });
+      }
+
+      await client.query(
+        `UPDATE gesnova.usuarios
+            SET intentos_fallidos = 0,
+                bloqueado_hasta = NULL,
+                ultimo_acceso = NOW()
+          WHERE usuario_id = $1`,
+        [row.usuario_id],
+      );
+      await client.query("DELETE FROM gesnova.sesiones WHERE vence_en < NOW()");
+
+      const token = randomBytes(32).toString("hex");
+      const tokenHash = this.hashToken(token);
+      const expiration = new Date(
+        Date.now() +
+          (dto.recordar ? 30 * 24 * 60 * 60 * 1000 : 8 * 60 * 60 * 1000),
+      );
+      await client.query(
+        `INSERT INTO gesnova.sesiones (usuario_id, token_hash, vence_en)
+         VALUES ($1, $2, $3)`,
+        [row.usuario_id, tokenHash, expiration],
+      );
+
+      await client.query("COMMIT");
+      transactionComplete = true;
+      return {
+        token,
+        vence_en: expiration.toISOString(),
+        usuario: this.buildProfile(row),
+      };
+    } catch (error) {
+      if (!transactionComplete) {
+        await this.rollback(client);
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async profile(token?: string): Promise<Profile> {
+    if (!token) {
+      throw new UnauthorizedException({ error: "Sesión no iniciada" });
+    }
+
+    const client = await this.databaseService.getClient();
+    try {
+      const result = await client.query(
+        `SELECT u.usuario_id, u.nombre, u.username, u.email,
+                r.nombre AS rol, e.empresa_id, e.nombre_comercial AS empresa
+           FROM gesnova.sesiones s
+           JOIN gesnova.usuarios u ON u.usuario_id = s.usuario_id
+           JOIN gesnova.roles r ON r.rol_id = u.rol_id
+           JOIN gesnova.empresas e ON e.empresa_id = u.empresa_id
+          WHERE s.token_hash = $1 AND s.vence_en > NOW()`,
+        [this.hashToken(token)],
+      );
+      const row = result.rows[0] as UserRow | undefined;
+      if (!row) {
+        throw new UnauthorizedException({ error: "Sesión vencida" });
+      }
+      return this.buildProfile(row);
+    } finally {
+      client.release();
+    }
+  }
+
+  async logout(token?: string): Promise<void> {
+    if (!token) {
+      throw new UnauthorizedException({ error: "Sesión no iniciada" });
+    }
+
+    const client = await this.databaseService.getClient();
+    try {
+      await client.query("DELETE FROM gesnova.sesiones WHERE token_hash = $1", [
+        this.hashToken(token),
+      ]);
+    } finally {
+      client.release();
+    }
+  }
+
+  private buildProfile(row: UserRow): Profile {
+    return {
+      id: Number(row.usuario_id),
+      nombre: row.nombre,
+      username: row.username,
+      email: row.email,
+      rol: row.rol,
+      empresa_id: Number(row.empresa_id),
+      empresa: row.empresa,
+      cambiar_clave: false,
+    };
+  }
+
+  private hashToken(token: string): string {
+    return createHash("sha256").update(token).digest("hex");
+  }
+
+  private isUniqueViolation(error: unknown): boolean {
+    return (error as { code?: string }).code === "23505";
+  }
+
+  private async rollback(client: PoolClient): Promise<void> {
+    try {
+      await client.query("ROLLBACK");
+    } catch (error) {
+      this.logger.error(
+        "No se pudo revertir la transacción de autenticación",
+        error,
+      );
+    }
+  }
+}

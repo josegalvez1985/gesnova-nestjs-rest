@@ -3,9 +3,9 @@ import {
   Logger,
   OnModuleDestroy,
   OnModuleInit,
-} from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { Pool } from 'pg';
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { Pool, PoolClient } from "pg";
 
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
@@ -13,7 +13,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private readonly pool: Pool;
 
   constructor(private readonly configService: ConfigService) {
-    const connectionString = this.configService.get<string>('DATABASE_URL');
+    const connectionString = this.configService.get<string>("DATABASE_URL");
 
     this.pool = new Pool({
       connectionString,
@@ -21,35 +21,39 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       max: 5,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 10_000,
-      ssl: connectionString?.includes('sslmode=require')
+      ssl: connectionString?.includes("sslmode=require")
         ? { rejectUnauthorized: false }
         : undefined,
     });
 
-    this.pool.on('error', (error) => {
-      this.logger.error('Error inesperado en una conexión PostgreSQL', error);
+    this.pool.on("error", (error) => {
+      this.logger.error("Error inesperado en una conexión PostgreSQL", error);
     });
   }
 
   async onModuleInit() {
-    if (!this.configService.get<string>('DATABASE_URL')) {
+    if (!this.configService.get<string>("DATABASE_URL")) {
       this.logger.warn(
-        'DATABASE_URL no está configurada. La API inicia, pero las rutas de base de datos no estarán disponibles.',
+        "DATABASE_URL no está configurada. La API inicia, pero las rutas de base de datos no estarán disponibles.",
       );
       return;
     }
 
-    await this.pool.query('SELECT 1');
-    this.logger.log('Conexión con PostgreSQL verificada');
+    await this.pool.query("SELECT 1");
+    this.logger.log("Conexión con PostgreSQL verificada");
   }
 
   async onModuleDestroy() {
     await this.pool.end();
   }
 
+  async getClient(): Promise<PoolClient> {
+    return this.pool.connect();
+  }
+
   async checkConnection() {
     const result = await this.pool.query(
-      'SELECT NOW() AS fecha_servidor, current_database() AS base_datos',
+      "SELECT NOW() AS fecha_servidor, current_database() AS base_datos",
     );
     return result.rows[0];
   }
