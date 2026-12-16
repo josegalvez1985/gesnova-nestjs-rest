@@ -4,6 +4,9 @@
   "private": true,
   "description": "API REST inicial de Gesnova con NestJS y Node.js",
   "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\"",

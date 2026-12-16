@@ -151,10 +151,10 @@ npm run start:prod
 
 Render puede ejecutar estos comandos:
 
-- **Build Command:** `npm install && npm run build`
+- **Build Command:** `npm ci --include=dev && npm run build` (con `NODE_ENV=production`, `npm install` omite devDependencies y `nest build` falla)
 - **Start Command:** `npm run start:prod`
 
-Configurar en Render las variables `DATABASE_URL`, `NODE_ENV=production` y `CORS_ORIGINS=https://gesnova.org` (agregar también `https://www.gesnova.org` si se utiliza).
+Configurar en Render las variables `DATABASE_URL`, `NODE_ENV=production`, `NODE_VERSION=20.18.0` y `CORS_ORIGINS=https://josegalvez1985.github.io`. Es un valor provisorio (el front se publica en GitHub Pages); cuando el front pase a gesnova.org habrá que agregar `https://gesnova.org` y `https://www.gesnova.org`. El origen va solo con esquema y host, sin ruta ni `/` final.
 
 Render asigna automáticamente la variable `PORT`; la aplicación ya la utiliza.
 
