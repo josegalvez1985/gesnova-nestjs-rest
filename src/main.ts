@@ -1,4 +1,8 @@
-import { ValidationPipe } from '@nestjs/common';
+import {
+  BadRequestException,
+  ValidationError,
+  ValidationPipe,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
@@ -20,6 +24,24 @@ async function bootstrap() {
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
+      exceptionFactory: (errors) => {
+        const first = (list: ValidationError[]): string | undefined => {
+          for (const err of list) {
+            if (err.constraints) {
+              if (err.constraints.whitelistValidation) {
+                return `El campo "${err.property}" no está permitido`;
+              }
+              return Object.values(err.constraints)[0];
+            }
+            const nested = err.children && first(err.children);
+            if (nested) return nested;
+          }
+          return undefined;
+        };
+        return new BadRequestException({
+          error: first(errors) || 'Datos no válidos',
+        });
+      },
     }),
   );
 

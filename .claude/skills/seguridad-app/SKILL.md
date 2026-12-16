@@ -17,6 +17,7 @@ contra producción sin autorización explícita.
       su SHA-256.
 - [ ] `auth/yo` y `auth/logout` exigen `X-Gesnova-Token`.
 - [ ] Las sesiones vencidas no sirven y se eliminan.
+- [ ] Un usuario `Suspendido` no entra: `login` (con clave correcta) y `auth/yo` borran sus sesiones.
 - [ ] No se registra el token, la contraseña ni `DATABASE_URL`.
 
 ## SQL y transacciones
@@ -41,7 +42,7 @@ contra producción sin autorización explícita.
 - [ ] `ValidationPipe` rechaza propiedades no permitidas.
 - [ ] `.env` está ignorado y no se registra en Git.
 - [ ] `DATABASE_URL` solo vive en el entorno del servidor.
-- [ ] Las variables `VITE_*` no contienen secretos.
+- [ ] Ningún secreto (`DATABASE_URL`, credenciales) llega al frontend ni a sus variables.
 - [ ] Las dependencias sensibles se revisan con `npm audit --omit=dev`.
 
 ## Decisiones conocidas

@@ -97,4 +97,65 @@ describe("AuthService", () => {
     expect(query).toHaveBeenCalledWith("COMMIT");
     expect(client.release).toHaveBeenCalled();
   });
+
+  it("borra las sesiones y rechaza el login de un usuario suspendido", async () => {
+    const { service, query, client } = createService();
+    const passwordHash = await bcrypt.hash("ClaveSegura123", 12);
+    query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            usuario_id: 20,
+            password_hash: passwordHash,
+            intentos_fallidos: 0,
+            bloqueado_hasta: null,
+            estado: "Suspendido",
+          },
+        ],
+      })
+      .mockResolvedValue({ rows: [] });
+
+    await expect(
+      service.login({
+        usuario: "ana",
+        clave: "ClaveSegura123",
+        recordar: false,
+      }),
+    ).rejects.toMatchObject({
+      response: {
+        error:
+          "Tu cuenta está suspendida. Comunicate con el administrador de tu empresa.",
+      },
+    });
+
+    expect(query).toHaveBeenCalledWith(
+      "DELETE FROM gesnova.sesiones WHERE usuario_id = $1",
+      [20],
+    );
+    expect(query).toHaveBeenCalledWith("COMMIT");
+    expect(query).not.toHaveBeenCalledWith("ROLLBACK");
+    expect(client.release).toHaveBeenCalled();
+  });
+
+  it("desconecta a un usuario suspendido al consultar el perfil", async () => {
+    const { service, query, client } = createService();
+    query
+      .mockResolvedValueOnce({ rows: [{ usuario_id: 20, estado: "Suspendido" }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await expect(service.profile("token-valido")).rejects.toMatchObject({
+      status: 401,
+      response: {
+        error:
+          "Tu cuenta está suspendida. Comunicate con el administrador de tu empresa.",
+      },
+    });
+
+    expect(query).toHaveBeenCalledWith(
+      "DELETE FROM gesnova.sesiones WHERE usuario_id = $1",
+      [20],
+    );
+    expect(client.release).toHaveBeenCalled();
+  });
 });

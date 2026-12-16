@@ -1,55 +1,60 @@
 ---
 name: modulo-nuevo
-description: Proceso de punta a punta para sumar un módulo a GESNOVA — tabla, paquete y endpoints ORDS, pantalla, menú, documentación y orden de publicación — o para conectar una pantalla existente a la API. Usar cuando se pida "un módulo nuevo", "una pantalla para la tabla X" o "conectar X a la API". Es la versión de este repo de requirements-analysis.
+description: Proceso de punta a punta para sumar un módulo REST a GESNOVA — tabla en el esquema gesnova, módulo/controlador/servicio/DTO NestJS, aislamiento por empresa, pruebas, README y validación. Usar cuando se pida "un módulo nuevo", "endpoints para la tabla X" o "un CRUD de X".
 ---
 
 # Módulo nuevo
 
-## 1. Preguntas antes de empezar (requisitos)
+## 1. Preguntas antes de empezar
 
 Resolver con lo que ya hay en el repo; preguntar a Jose solo lo que no se pueda deducir:
 
-- ¿Tabla existente en `database/gesnova_oracle.sql` o nueva? ¿Qué referencias tiene (cliente,
-  técnico, equipo, usuario)?
-- ¿Es un CRUD simple (encaja en `CrudPage`), una ficha con detalle (como `ordenes.$id.tsx`),
-  un reporte o una mezcla?
-- ¿Qué roles pueden modificarlo? (`escribir` o solo `admin`.)
-- ¿Hay datos reales ya cargados? Si sí, el cambio de modelo va como `ALTER`, no reejecutando
-  `gesnova_oracle.sql`.
+- ¿La tabla ya existe en el esquema `gesnova` de Neon o es nueva? ¿Qué referencias tiene?
+- ¿Qué operaciones hacen falta (listar, obtener, crear, actualizar, eliminar)?
+- ¿Qué roles pueden leer y cuáles modificar?
+- ¿Hay datos reales cargados? Si sí, todo cambio de esquema necesita verificación previa y
+  rollback.
 
 ## 2. Equipo sugerido
 
 | Paso | Agente |
 | --- | --- |
-| Modelo de datos (tabla nueva o dudas de FK) | `database-architect` |
-| Contrato de endpoints | `api-specialist` (si es más que un CRUD estándar) |
-| `database/*.sql` | `backend-developer` |
-| Propuesta de pantalla | `ux-ui-designer` (si no encaja en `CrudPage`) |
-| Ruta y componentes | `frontend-developer` |
+| Tabla nueva o cambio de esquema | `database-architect` (script propuesto; Jose aprueba y ejecuta el DDL) |
+| Contrato de endpoints | `api-specialist` |
+| Módulo NestJS | `backend-developer` |
+| Mensajes y nombres | `ux-ui-designer` (si el flujo no es un CRUD estándar) |
 | Validación | `qa-engineer` |
 | Revisión del diff | `code-reviewer` (+ `security-engineer` si toca sesión, roles o datos entre empresas) |
 | Documentación | `technical-writer` |
 
-Un CRUD estándar no necesita UX ni api-specialist: `PKG_CLIENTES` y `clientes.tsx` como modelo.
-
 ## 3. Checklist
 
-Backend (skill `backend-ords`):
-- [ ] Tabla con `EMPRESA_ID` + FK + índice, únicos por empresa.
-- [ ] `PKG_<TABLA>` con `SESION`, filtro por `EMPRESA_ID`, `PROPIO` en cada FK, `REGISTRAR`.
-- [ ] `crud('recurso', 'PKG_<TABLA>')` en el módulo, encabezado y verificación final al día.
+Datos:
+- [ ] Tabla con `empresa_id` + FK a `gesnova.empresas` + índice; únicos por empresa.
+- [ ] DDL aprobado por Jose **antes** de ejecutarse. Nunca `DROP`, `TRUNCATE` ni `DELETE` sin
+      aprobación.
 
-Front (skill `frontend-sitio`):
-- [ ] `src/routes/<ruta>.tsx` (con `CrudPage` si encaja) y `seo(...)`.
-- [ ] Entrada en `NAV` (`components/app/nav.ts`) en el grupo que corresponda.
-- [ ] Probado en 360px, 768px y 1920px, claro y oscuro.
+Backend (skill `backend-nestjs`):
+- [ ] `src/<recurso>/<recurso>.module.ts`, `.controller.ts`, `.service.ts` y
+      `dto/<recurso>.dto.ts` con `class-validator`.
+- [ ] Módulo registrado en `src/app.module.ts`.
+- [ ] SQL solo en el servicio, con `$1..$n`; escrituras relacionadas en transacción con
+      `COMMIT`/`ROLLBACK` y `client.release()` en `finally`.
+- [ ] `empresa_id` sale del usuario autenticado, nunca del cliente; toda consulta filtra por
+      empresa; un id de otra empresa responde 404.
+- [ ] Errores `{ error }` en español con el status correcto; `23505` → 409.
+- [ ] Escrituras importantes en `gesnova.bitacora`.
+- [ ] `<recurso>.service.spec.ts` con `DatabaseService` mockeado.
 
 Documentación (skill `documentar-cambios`):
-- [ ] `docs/api.md`, `docs/base-de-datos.md` y, si cambia el estado, `README.md`.
+- [ ] Endpoints, cuerpos y respuestas en `README.md`.
+
+Validación (skill `validar-cambios`):
+- [ ] `npm run build`, `npm test -- --runInBand`, `npx tsc --noEmit` y prueba de runtime.
 
 ## 4. Orden de publicación
 
-1. Jose corre los `.sql` en APEX, en orden (`gesnova_oracle.sql` o el `ALTER`, después
-   `gesnova_api.sql`) y revisa la verificación final.
-2. Recién entonces, y solo si Jose lo pide, commit del front. El despliegue del front todavía
-   no está definido.
+1. Jose ejecuta en Neon el DDL aprobado y verifica.
+2. Se valida el backend local contra esa estructura.
+3. Jose hace commit y push; Render despliega.
+4. Recién entonces el frontend (otro repo) consume los endpoints nuevos.

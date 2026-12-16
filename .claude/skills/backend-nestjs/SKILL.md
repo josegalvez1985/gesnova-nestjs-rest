@@ -1,12 +1,12 @@
 ---
-name: backend-ords
+name: backend-nestjs
 description: Convenciones del backend NestJS + PostgreSQL de GESNOVA. Usar al crear o modificar módulos, controladores, DTO, servicios, consultas SQL o autenticación.
 ---
 
 # Backend NestJS + PostgreSQL
 
 Este repositorio contiene el backend REST actual de GESNOVA. Usa NestJS 11,
-TypeScript, `pg` y PostgreSQL en Neon. No usa Oracle, ORDS ni PL/SQL.
+TypeScript, `pg` y PostgreSQL en Neon.
 
 ## Arquitectura
 
@@ -53,6 +53,11 @@ El esquema PostgreSQL vive en `gesnova`. Las tablas principales son `empresas`,
 
 La contraseña se hashea con bcrypt (12 rondas). El login bloquea 15 minutos después
 de cinco intentos fallidos. Una sesión dura 8 horas o 30 días con `recordar: true`.
+Un usuario con `estado = 'Suspendido'` pierde sus sesiones y recibe 401 en `login`
+(con clave correcta) y en `auth/yo`.
+
+Errores: `{ error }` en español. Los 400 de `ValidationPipe` los formatea
+`exceptionFactory` en `src/main.ts`; el JSON malformado es la excepción conocida.
 
 ## Al terminar
 

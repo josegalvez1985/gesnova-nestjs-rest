@@ -1,6 +1,6 @@
 ---
 name: diagnosticar-error
-description: Diagnóstico sistemático de un error en GESNOVA — ubicar si está en el front, la sesión, el proxy /api/ords, el build, la red, ORDS o el paquete PL/SQL — antes de corregir. Usar cuando Jose diga "no funciona", "da error", "no se ve", "no guarda", "me saca del login" o pegue un mensaje ORA-/HTTP. Versión de este repo de debugging-systematic.
+description: Diagnóstico sistemático de un error en el backend NestJS + PostgreSQL de GESNOVA — ubicar si está en el request/DTO, la sesión, el servicio/SQL, la conexión a Neon, CORS, el build o Render — antes de corregir. Usar cuando Jose diga "no funciona", "da error", "no guarda", "me saca del login" o pegue un mensaje HTTP o de PostgreSQL.
 ---
 
 # Diagnosticar un error
@@ -9,46 +9,42 @@ Primero ubicar la capa; después corregir. No proponer un arreglo sin evidencia 
 
 ## 0. ¿De qué capa hablamos?
 
-- **Front → proxy → ORDS**: las pantallas llaman a `/api/ords/*` (`src/lib/api.ts`); la ruta
-  de servidor `src/routes/api/ords/$.ts` reenvía a `ORDS_URL`. La sesión vive en
-  `sessionStorage`/`localStorage` (`gesnova:session`, `src/lib/auth.ts`).
-- **Backend**: `database/*.sql` corridos a mano en APEX. ¿Se corrió el script? ¿En qué orden?
-  (Solo Jose lo sabe: preguntar.)
+Frontend React (otro repo) → CORS → NestJS (`src/main.ts`: helmet, `ValidationPipe` con `exceptionFactory`) →
+controlador → servicio (`pg`) → `DatabaseService` (Pool de 5) → Neon (`DATABASE_URL`).
+Si el error se ve solo en el frontend, confirmar primero con `curl` o Postman contra la API.
 
 ## 1. Reproducir
 
-Pantalla, rol del usuario, datos, pasos, celular o escritorio, claro u oscuro. Pedir el mensaje
-exacto, el status HTTP y, si hay red, la pestaña Red de DevTools.
+Método, ruta, headers (¿lleva `X-Gesnova-Token`?), cuerpo, status y respuesta exactos.
+Entorno: local (`npm run start:dev`) o Render. Logs de NestJS en la consola o en Render.
 
 ## 2. Mapa de síntomas frecuentes
 
 | Síntoma | Capa probable | Dónde mirar |
 | --- | --- | --- |
-| 502 "No se pudo conectar…" / 504 "tardó demasiado" | Proxy | `src/routes/api/ords/$.ts` no llega a ORDS: `ORDS_URL`, red o ORDS caído |
-| 400 "Ruta inválida" | Proxy | La ruta pedida tiene `.`, `..`, `\`, `?` o `#` en un segmento |
-| Todo error llega como 200 con `{"error"}` | ORDS | `OWA_UTIL.STATUS_LINE` no fija el status (pendiente de confirmar en vivo) |
-| Pantalla en blanco / "Not found" en una ruta nueva | Router | `routeTree.gen.ts` sin regenerar: correr `npm run dev` o `npm run build` |
-| Error de hidratación / `localStorage is not defined` | SSR | Acceso a `window`/`localStorage` fuera de `useEffect` (TanStack Start renderiza en el servidor) |
-| Página corrida de costado en celular | CSS | Tabla sin la versión en tarjetas bajo `md`, o ancho fijo |
-| 401 "Sesión no iniciada" | API | Falta el header `X-Gesnova-Token` |
-| 401 "Sesión vencida o inválida" | API | Token vencido (8 h / 30 días) o sesión cerrada por cambio de contraseña o suspensión |
-| 403 "Tenés que definir tu contraseña…" | API | Sesión con contraseña provisoria: falta `POST auth/clave` |
-| 403 "Tu rol no permite modificar datos" | API | Rol fuera de la lista blanca de `PKG_API.SESION` |
-| 400 "No existe en … el id …" | API | `PKG_API.PROPIO`: la referencia es de otra empresa o no existe |
-| 404 en un endpoint | Despliegue backend | `gesnova_api.sql` no se corrió, o el handler no está en el módulo |
-| 409 "Ya existe…" / "tiene registros asociados" | Datos | Único por empresa o FK hija (`ERROR_HTTP`) |
-| 429 | Concurrencia | `ORA-00054`: otro pedido bloquea la fila |
-| 500 "Error interno (ORA-…)" | PL/SQL | Error no traducido por `ERROR_HTTP`: buscar el código |
-| Verificación final con objetos inválidos | PL/SQL | `USER_ERRORS` del paquete |
-| Tablas vacías después de correr un script | Script | Una versión vieja de `gesnova_oracle.sql` (con `DROP TABLE ... PURGE`) se reejecutó; la actual ya no borra |
+| 400 `{ "error": "..." }` en español | DTO / `ValidationPipe` | Mensaje del DTO en `src/**/dto/*.dto.ts`; campo de más (`forbidNonWhitelisted`) da `El campo "<prop>" no está permitido` |
+| 400 con `message: [...]`, `error: "Bad Request"` | JSON malformado | Excepción conocida: el body-parser responde antes que `ValidationPipe`; revisar el cuerpo enviado (JSON válido) |
+| 401 "Sesión no iniciada" | Auth | Falta el header `X-Gesnova-Token` |
+| 401 "Sesión vencida" | Auth | Token vencido (8 h / 30 días), sesión borrada por logout, o usuario suspendido que ya fue desconectado |
+| 401 "Tu cuenta está suspendida…" | Auth | `gesnova.usuarios.estado = 'Suspendido'`; login o `auth/yo` borran sus sesiones (`src/auth/auth.service.ts`) |
+| 401 "Usuario o contraseña incorrectos" / bloqueo | Auth | Credenciales, o 5 fallos → 15 min de bloqueo (`src/auth/auth.service.ts`) |
+| 409 "Ya existe…" | SQL | Código pg `23505` (único violado), mapeado en el servicio |
+| 500 sin detalle | Servicio / SQL | Logs: código pg (`23503` FK, `23502` NOT NULL, `42P01` tabla inexistente, `42703` columna inexistente) |
+| `/api/db/health` falla | Conexión a Neon | `DATABASE_URL` ausente o mal copiada, `sslmode=require`, Neon suspendido |
+| Pedidos que quedan colgados | Pool agotado | Pool de 5: algún `getClient()` sin `client.release()` en `finally`, o transacción sin `ROLLBACK` |
+| Error de CORS en el navegador | CORS | Origen no incluido en `CORS_ORIGINS` (local y Render) |
+| 404 en una ruta nueva | Nest | Módulo no registrado en `AppModule`, ruta sin prefijo `/api` o método HTTP equivocado |
+| `npm run build` / `npx tsc --noEmit` falla | Build | Error de tipos: archivo:línea de la salida |
+| Deploy en Render falla o 502 | Render | Logs de build/start, variables (`DATABASE_URL`, `CORS_ORIGINS`), health check `/api/health` |
 
 ## 3. Hipótesis y evidencia
 
-Listar hipótesis ordenadas por probabilidad, con la evidencia a favor y en contra de cada una
-y qué prueba (de solo lectura) la descarta. Leer las dos puntas: la pantalla de `src/` y el
-paquete en `database/gesnova_api.sql`.
+Listar hipótesis ordenadas por probabilidad, con evidencia a favor y en contra de cada una y
+qué prueba de solo lectura la descarta (`GET /api/health`, `GET /api/db/health`, consulta
+`SELECT` en Neon, leer el servicio). No escribir datos en Neon para probar sin aprobación.
 
 ## 4. Entregar
 
 Causa raíz (o la más probable, marcada como tal), evidencia, corrección propuesta y quién la
-hace (frontend, backend, Jose en APEX), y cómo verificar que quedó resuelto.
+hace (backend, frontend en su repo, Jose en Neon o Render), y cómo verificar que quedó
+resuelto.

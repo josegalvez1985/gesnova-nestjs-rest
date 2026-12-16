@@ -11,6 +11,9 @@ import { PoolClient } from "pg";
 import { DatabaseService } from "../database/database.service";
 import { LoginDto, RegisterDto } from "./dto/auth.dto";
 
+const SUSPENDED_MESSAGE =
+  "Tu cuenta está suspendida. Comunicate con el administrador de tu empresa.";
+
 type UserRow = {
   usuario_id: string | number;
   nombre: string;
@@ -221,10 +224,13 @@ export class AuthService {
       }
 
       if (row.estado === "Suspendido") {
-        throw new UnauthorizedException({
-          error:
-            "Tu cuenta está suspendida. Comunicate con el administrador de tu empresa.",
-        });
+        await client.query(
+          "DELETE FROM gesnova.sesiones WHERE usuario_id = $1",
+          [row.usuario_id],
+        );
+        await client.query("COMMIT");
+        transactionComplete = true;
+        throw new UnauthorizedException({ error: SUSPENDED_MESSAGE });
       }
 
       await client.query(
@@ -274,7 +280,7 @@ export class AuthService {
     const client = await this.databaseService.getClient();
     try {
       const result = await client.query(
-        `SELECT u.usuario_id, u.nombre, u.username, u.email,
+        `SELECT u.usuario_id, u.nombre, u.username, u.email, u.estado,
                 r.nombre AS rol, e.empresa_id, e.nombre_comercial AS empresa
            FROM gesnova.sesiones s
            JOIN gesnova.usuarios u ON u.usuario_id = s.usuario_id
@@ -286,6 +292,13 @@ export class AuthService {
       const row = result.rows[0] as UserRow | undefined;
       if (!row) {
         throw new UnauthorizedException({ error: "Sesión vencida" });
+      }
+      if (row.estado === "Suspendido") {
+        await client.query(
+          "DELETE FROM gesnova.sesiones WHERE usuario_id = $1",
+          [row.usuario_id],
+        );
+        throw new UnauthorizedException({ error: SUSPENDED_MESSAGE });
       }
       return this.buildProfile(row);
     } finally {
