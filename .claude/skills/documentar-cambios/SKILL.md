@@ -13,7 +13,7 @@ description: Dónde y cómo documentar cambios en el backend NestJS + PostgreSQL
 | Endpoint nuevo o cambiado | `README.md` y comentarios del controlador |
 | DTO, validación o respuesta | `src/auth/dto/auth.dto.ts` o el archivo correspondiente |
 | Regla de autenticación o sesión | `src/auth/auth.service.ts` y `README.md` |
-| Cambio de modelo PostgreSQL | `README.md` (tablas afectadas) y el SQL propuesto en el informe del agente; no hay directorio de scripts SQL en el repo hasta que Jose decida dónde guardarlos |
+| Cambio de modelo PostgreSQL | `README.md` (tablas afectadas) y el SQL propuesto en el informe del agente; los seeds están en `database/seeds.sql` (sin ejecutar; lo corre Jose); los scripts de cambios de esquema no se guardan en el repo sin decisión de Jose |
 | Integración con el frontend | `README.md` (ejemplos `fetch`) y `.claude/skills/integracion-frontend/SKILL.md` |
 | Cómo validar | `.claude/skills/validar-cambios/SKILL.md` |
 | Decisión de seguridad | `.claude/skills/seguridad-app/SKILL.md` |

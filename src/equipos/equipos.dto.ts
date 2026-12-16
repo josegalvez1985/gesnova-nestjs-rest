@@ -1,7 +1,6 @@
 import { Campo, crearDto, idRef, lista, texto } from "../common/campos";
 
 export const EQUIPO_CAMPOS: Record<string, Campo> = {
-  codigo: texto(30, { requerido: true }),
   nombre: texto(150, { requerido: true }),
   cliente_id: idRef({ requerido: true }),
   categoria_id: idRef({ requerido: true }),

@@ -9,7 +9,6 @@ import {
 } from "../common/campos";
 
 export const PRODUCTO_CAMPOS: Record<string, Campo> = {
-  codigo: texto(30, { requerido: true }),
   descripcion: texto(250, { requerido: true }),
   categoria: lista(["Repuestos", "Insumos", "Herramientas"]),
   stock: numero(0, MAX_CANTIDAD, { requerido: true }),

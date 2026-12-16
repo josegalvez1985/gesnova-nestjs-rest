@@ -22,7 +22,7 @@ Actualizado el 16/12/2026.
   Contrato en `docs/integracion-frontend.md` sección 4.7.
 - Producción: `https://gesnova-api.onrender.com/api` (Render). `api.gesnova.org` queda como dominio futuro.
 - Pendiente: aplicar `@Roles`, cambio y recuperación de contraseña, módulo `usuarios`, correo, gastos,
-  notificaciones y `eslint.config.js`. Ver [Próximos pasos](#próximos-pasos).
+  y notificaciones. Ver [Próximos pasos](#próximos-pasos).
 
 ## Requisitos
 
@@ -222,19 +222,19 @@ npm test -- --runInBand
 npx tsc --noEmit
 ```
 
-`npm test` ejecuta `src/auth/auth.service.spec.ts`, con 4 pruebas y `DatabaseService`
-mockeado (no se conecta a Neon):
+`npm test` ejecuta todos los `*.spec.ts` de `src/` (regex en `package.json`). `src/auth/auth.service.spec.ts`
+tiene 4 pruebas con `DatabaseService` mockeado (no se conecta a Neon):
 
 1. Registro: crea empresa y administrador dentro de una transacción (`BEGIN` y `COMMIT`).
 2. Login correcto: devuelve un token de 64 caracteres y el perfil del usuario.
 3. Login de usuario suspendido: borra sus sesiones y responde 401 con el mensaje de suspensión.
 4. Perfil de usuario suspendido: `profile` borra sus sesiones y responde 401.
 
-Las pruebas no cubren el `ValidationPipe`, el formato HTTP ni las consultas SQL
-reales. Esas partes se verifican con `curl` o Postman contra la API en marcha.
-
-`npm run lint` está definido, pero requiere agregar una configuración
-`eslint.config.js` compatible con ESLint 9.
+`src/negocio.http.spec.ts` reemplaza `DatabaseService` por un cliente simulado y tampoco toca Neon.
+Las consultas SQL reales y el aislamiento entre empresas se verifican con `npm run test:e2e`
+(`test/aislamiento-tenant.e2e-spec.ts`), que se omite salvo que `TEST_DATABASE_URL` apunte a
+localhost y requiere una base de pruebas con el esquema cargado. El resto se verifica con `curl`
+o Postman contra la API en marcha.
 
 ## Estructura
 
@@ -272,6 +272,6 @@ src/
    antes de publicarlos.
 2. Implementar cambio de contraseña y recuperación.
 3. Crear módulos REST según las tablas reales de Gesnova.
-4. Agregar `eslint.config.js` para que `npm run lint` funcione.
-5. Configurar el dominio `api.gesnova.org` sobre el servicio de Render (hoy responde en `gesnova-api.onrender.com`).
-6. Aprobar y aplicar los cambios de esquema pendientes (rol_id NULL, cambiar_clave, ot_ultimo_numero, zona horaria) y cargar `database/seeds.sql`.
+4. Configurar el dominio `api.gesnova.org` sobre el servicio de Render (hoy responde en `gesnova-api.onrender.com`).
+5. `ordenes_trabajo.numero`, `productos.codigo` y `equipos.codigo` son autonuméricos y de solo lectura: el front no los envía (400). El correlativo sale de `gesnova.contadores (empresa_id, entidad, ultimo)`, que debe existir y sembrarse con el máximo sufijo numérico actual de cada empresa antes del primer alta.
+6. Aprobar y aplicar los cambios de esquema pendientes (rol_id NULL, cambiar_clave, zona horaria, tabla `gesnova.contadores`; `ot_ultimo_numero` ya no se usa) y cargar `database/seeds.sql`.

@@ -14,11 +14,11 @@ Eres el QA de GESNOVA. Responde siempre en español.
 ## Realidad del proyecto
 
 - Validación automática: `npm run build`, `npm test -- --runInBand` (jest + `ts-jest`,
-  hoy `src/auth/auth.service.spec.ts` con 4 pruebas —registro, login, suspendido en login y
-  suspendido en perfil— y `DatabaseService` mockeado), `npx tsc --noEmit`. Las pruebas no cubren
-  el `ValidationPipe` ni el HTTP real: eso se verifica con `curl`/Postman.
-  `npm run lint` falla por falta de `eslint.config.js` (ESLint 9): repórtalo como limitación
-  conocida, no como falla del cambio. Puedes proponer pruebas nuevas; no agregues
+  hoy todos los `*.spec.ts` de `src/`, con `DatabaseService` mockeado; `auth.service.spec.ts`
+  tiene 4 pruebas —registro, login, suspendido en login y suspendido en perfil—), `npx tsc --noEmit`.
+  Las pruebas no tocan Neon: la base real se verifica con `curl`/Postman o con `npm run test:e2e`
+  (requiere `TEST_DATABASE_URL` local).
+  El proyecto no tiene ESLint ni script `lint`. Puedes proponer pruebas nuevas; no agregues
   dependencias.
 - Runtime: `npm run start:dev` o `npm run start:prod`, y `GET /api/health`,
   `GET /api/db/health`. Con `DATABASE_URL` en `.env` se conecta a **Neon real**: no hay

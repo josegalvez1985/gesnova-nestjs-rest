@@ -258,7 +258,7 @@ Todos exigen `X-Gesnova-Token` y un usuario **con rol asignado** (si no: 403, ve
 
 - Ids y montos son **números JSON** (no strings). Fechas `DATE`: string `YYYY-MM-DD`. Marcas de tiempo (`creado_en`): ISO 8601 UTC. La PK sale siempre como `id`; las FK conservan su nombre (`cliente_id`) y vienen acompañadas del nombre legible (`cliente`).
 - Strings: se recortan espacios. Un opcional vacío (`""`) se guarda como `null`. Un obligatorio vacío da 400 `El campo "x" es obligatorio`.
-- Los campos de solo lectura (`id`, `creado_en`, `*_nombre`, `alerta`, `ordenes_activas`, `numero`, `fecha_cierre`, `estado_actual`, etc.) **no se aceptan**: 400 `El campo "x" no está permitido`.
+- Los campos de solo lectura (`id`, `creado_en`, `*_nombre`, `alerta`, `ordenes_activas`, `numero`, `codigo` (productos y equipos), `fecha_cierre`, `estado_actual`, etc.) **no se aceptan**: 400 `El campo "x" no está permitido`.
 - Los selects (estado, tipo, prioridad…) se validan con tildes y mayúsculas exactas: 400 `El campo "estado" debe ser uno de: Activo, Inactivo`.
 - Montos/cantidades: número `>= 0` con hasta 2 decimales (`El campo "precio" debe ser un número mayor o igual a 0`).
 - Una FK del body (`cliente_id`, `tecnico_id`, …) que no existe **o es de otra empresa** da 400 con el mismo mensaje (ej. `El cliente indicado no existe`).
@@ -385,32 +385,34 @@ Salida: `id`, `usuario_id`, `nombre`, `categoria_id`, `especialidad` (nombre de 
 
 | Campo | Tipo | Obl. | Reglas |
 | --- | --- | --- | --- |
-| `codigo` | string | Sí | Hasta 30. Único por empresa: 409 `Ya existe un producto con ese código` |
 | `descripcion` | string | Sí | Hasta 250 (es el nombre) |
 | `categoria` | string | No (`Repuestos`) | `Repuestos`, `Insumos`, `Herramientas` (texto, no es `categoria_id`) |
 | `stock` | número | Sí | `>= 0`, 2 decimales, hasta 9 999 999 999,99 |
 | `minimo` | número | No (0) | `>= 0` |
 | `precio` | número | Sí | `>= 0` |
 
+`codigo` lo genera el servidor (correlativo numérico por empresa como texto: `"1"`, `"2"`, ...) desde `gesnova.contadores`: **solo lectura**, no se envía en `POST` ni `PATCH` (400 `El campo "codigo" no está permitido`).
+
 Salida: `id`, `codigo`, `descripcion`, `categoria`, `stock`, `minimo`, `precio`, `alerta` (**solo lectura**: `Stock bajo` si `stock <= minimo`, si no `OK`). Orden: `id` descendente.
 
 ```json
 // POST /api/productos
-{ "codigo": "PR-5030", "descripcion": "Termostato digital", "stock": 0, "minimo": 8, "precio": 210000 }
+{ "descripcion": "Termostato digital", "stock": 0, "minimo": 8, "precio": 210000 }
 // 201
-{ "id": 6, "codigo": "PR-5030", "descripcion": "Termostato digital", "categoria": "Repuestos", "stock": 0, "minimo": 8, "precio": 210000, "alerta": "Stock bajo" }
+{ "id": 6, "codigo": "6", "descripcion": "Termostato digital", "categoria": "Repuestos", "stock": 0, "minimo": 8, "precio": 210000, "alerta": "Stock bajo" }
 ```
 
 #### Equipos: `/equipos`
 
 | Campo | Tipo | Obl. | Reglas |
 | --- | --- | --- | --- |
-| `codigo` | string | Sí | Hasta 30. Único por empresa: 409 `Ya existe un equipo con ese código` |
 | `nombre` | string | Sí | Hasta 150 |
 | `cliente_id` | entero | Sí | Cliente de tu empresa: 400 `El cliente indicado no existe` |
 | `categoria_id` | entero | Sí | 400 `La categoría indicada no existe` |
 | `marca`, `modelo`, `serie` | string \| null | No | Hasta 80 |
 | `estado` | string | No (`Operativo`) | `Operativo`, `En mantenimiento`, `Fuera de servicio` |
+
+`codigo` lo genera el servidor (correlativo numérico por empresa como texto): **solo lectura**, no se envía (400 `El campo "codigo" no está permitido`).
 
 Salida: `id`, `codigo`, `nombre`, `cliente_id`, `cliente`, `categoria_id`, `categoria`, `marca`, `modelo`, `serie`, `estado`, `creado_en`. Orden: `id` descendente.
 `DELETE` **borra en cascada los mantenimientos del equipo**: avisá antes de confirmar.
@@ -428,7 +430,7 @@ Salida: `id`, `codigo`, `nombre`, `cliente_id`, `cliente`, `categoria_id`, `cate
 | `estado` | string | No (`Abierta`) | `Abierta`, `En progreso`, `En espera`, `Completada`, `Cancelada` |
 | `monto` | número | No (0) | `>= 0`, 2 decimales |
 
-`numero` lo genera el servidor (`prefijo_ot` + correlativo por empresa, ej. `OT-2475`): no se envía en `POST` ni `PATCH` (400 `El campo "numero" no está permitido`). `fecha_cierre` es solo lectura: se completa al pasar a `Completada` (con la fecha de hoy de la empresa) y vuelve a `null` con cualquier otro estado. No se validan transiciones de estado.
+`numero` lo genera el servidor (`prefijo_ot` + correlativo por empresa desde `gesnova.contadores`, ej. `OT-2475`): no se envía en `POST` ni `PATCH` (400 `El campo "numero" no está permitido`). `fecha_cierre` es solo lectura: se completa al pasar a `Completada` (con la fecha de hoy de la empresa) y vuelve a `null` con cualquier otro estado. No se validan transiciones de estado.
 
 Salida: `id`, `numero`, `cliente_id`, `cliente`, `tecnico_id`, `tecnico` (`"Sin asignar"` si no hay; usá `tecnico_id` para saber si hay), `descripcion`, `fecha_apertura`, `fecha_prevista`, `fecha_cierre`, `prioridad`, `estado`, `monto`. Orden: `fecha_apertura` descendente, luego `id` descendente.
 
@@ -569,7 +571,7 @@ Los ids llegan como número JSON, no como string: pg convierte los `BIGINT` y `N
 2. **Login:** `POST /auth/login`; guardar `{ token, vence_en, usuario }` según `recordar`.
 3. **Al cargar la app:** si hay sesión guardada y `vence_en` es futuro, llamar `GET /auth/yo`. 200 → actualizar el usuario en memoria; 401 → limpiar y enviar al login. Sin sesión → login.
 4. **401 global:** un 401 de cualquier ruta que no sea `/auth/login`, `/auth/registro` o `/auth/logout` significa sesión no iniciada, vencida o suspendida → limpiar sesión y redirigir al login. Un 401 de `/auth/login` es de credenciales: mostrarlo en el formulario (si redirigís, entrás en bucle). Un 401 de `/auth/logout` significa que ya no había sesión: limpiar localmente, sin redirigir.
-5. **403:** mostrar el mensaje que trae `error` y **no cerrar sesión**. Solo un 401 lleva al login. Hoy ninguna ruta responde 403 (ver sección 9).
+5. **403:** mostrar el mensaje que trae `error` y **no cerrar sesión**. Solo un 401 lleva al login. Hoy solo responde 403 un usuario sin rol (ver sección 9).
 6. **Logout:** `POST /auth/logout` y limpiar la sesión local siempre.
 
 ## 7. Cliente fetch mínimo

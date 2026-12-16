@@ -155,12 +155,12 @@ describe("endpoints de negocio (HTTP, base simulada)", () => {
       mensajeFalta: 'El campo "nombre" es obligatorio',
     },
     productos: {
-      valido: { codigo: "P", descripcion: "D", stock: 1, precio: 1 },
-      falta: "codigo",
-      mensajeFalta: 'El campo "codigo" es obligatorio',
+      valido: { descripcion: "D", stock: 1, precio: 1 },
+      falta: "descripcion",
+      mensajeFalta: 'El campo "descripcion" es obligatorio',
     },
     equipos: {
-      valido: { codigo: "E", nombre: "N", cliente_id: 1, categoria_id: 1 },
+      valido: { nombre: "N", cliente_id: 1, categoria_id: 1 },
       falta: "cliente_id",
       mensajeFalta: 'El campo "cliente_id" es obligatorio',
     },
@@ -346,7 +346,6 @@ describe("endpoints de negocio (HTTP, base simulada)", () => {
 
   it("equipos: una FK de otra empresa (no existe en la sesión) da 400 y revierte", async () => {
     const res = await http("POST", "/equipos", {
-      codigo: "E",
       nombre: "N",
       cliente_id: 1,
       categoria_id: 1,
@@ -362,7 +361,7 @@ describe("endpoints de negocio (HTTP, base simulada)", () => {
     expect(llamadas.some((l) => l.sql.startsWith("INSERT"))).toBe(false);
   });
 
-  it("órdenes: numero no se acepta; el número lo arma el servidor bajo lock por empresa", async () => {
+  it("órdenes: numero no se acepta; el número sale del contador con el prefijo de la empresa", async () => {
     expect(
       (
         await http("POST", "/ordenes", {
@@ -389,7 +388,8 @@ describe("endpoints de negocio (HTTP, base simulada)", () => {
         return { rows: [{ "?column?": 1 }] };
       if (sql.includes("FROM gesnova.empresas"))
         return { rows: [{ hoy: "2026-12-16", prefijo_ot: "OT-" }] };
-      if (sql.includes("MAX(")) return { rows: [{ ultimo: 2474 }] };
+      if (sql.includes("gesnova.contadores"))
+        return { rows: [{ ultimo: 2475 }] };
       if (sql.startsWith("INSERT INTO gesnova.ordenes_trabajo"))
         return { rows: [{ id: 25 }] };
       if (sql.includes("v_ordenes r"))
@@ -403,17 +403,65 @@ describe("endpoints de negocio (HTTP, base simulada)", () => {
     });
     expect(res.status).toBe(201);
     const sqls = llamadas.map((l) => l.sql);
-    const iLock = sqls.findIndex((s) => s.includes("pg_advisory_xact_lock"));
-    const iMax = sqls.findIndex((s) => s.includes("MAX("));
-    expect(iLock).toBeGreaterThan(-1);
-    expect(iMax).toBeGreaterThan(iLock);
-    expect(llamadas[iLock]!.params).toEqual([7]);
+    const iCont = sqls.findIndex((s) => s.includes("gesnova.contadores"));
+    expect(iCont).toBeGreaterThan(sqls.indexOf("BEGIN"));
+    expect(iCont).toBeLessThan(
+      sqls.findIndex((s) =>
+        s.startsWith("INSERT INTO gesnova.ordenes_trabajo"),
+      ),
+    );
+    expect(llamadas[iCont]!.params).toEqual([7, "ordenes"]);
+    expect(sqls.some((s) => s.includes("pg_advisory_xact_lock"))).toBe(false);
     const insert = llamadas.find((l) =>
       l.sql.startsWith("INSERT INTO gesnova.ordenes_trabajo"),
     )!;
     expect(insert.params).toContain("OT-2475");
     expect(insert.params.filter((p) => p === "2026-12-16")).toHaveLength(2); // apertura y cierre
   });
+
+  for (const [ruta, cuerpo] of [
+    ["productos", { descripcion: "D", stock: 1, precio: 1 }],
+    ["equipos", { nombre: "N", cliente_id: 1, categoria_id: 1 }],
+  ] as const) {
+    it(`${ruta}: codigo no se acepta y el alta lo genera con el contador`, async () => {
+      for (const [metodo, sufijo] of [
+        ["POST", ""],
+        ["PATCH", "/1"],
+      ]) {
+        const res = await http(metodo!, `/${ruta}${sufijo}`, {
+          ...cuerpo,
+          codigo: "X",
+        });
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({
+          error: 'El campo "codigo" no está permitido',
+        });
+      }
+      expect(llamadas).toHaveLength(0);
+
+      respuesta = (sql) => {
+        if (sql.includes("gesnova.contadores"))
+          return { rows: [{ ultimo: 8 }] };
+        if (sql.includes("FROM gesnova.clientes WHERE")) return { rows: [{}] };
+        if (sql.includes("FROM gesnova.categorias WHERE"))
+          return { rows: [{}] };
+        if (sql.startsWith(`INSERT INTO gesnova.${ruta}`))
+          return { rows: [{ id: 4 }] };
+        if (sql.includes(" r\n") || sql.includes(" r "))
+          return { rows: [{ id: 4, codigo: "8" }] };
+        return { rows: [] };
+      };
+      const res = await http("POST", `/${ruta}`, cuerpo);
+      expect(res.status).toBe(201);
+      const cont = llamadas.find((l) => l.sql.includes("gesnova.contadores"))!;
+      expect(cont.params).toEqual([7, ruta]);
+      const insert = llamadas.find((l) =>
+        l.sql.startsWith(`INSERT INTO gesnova.${ruta}`),
+      )!;
+      expect(insert.sql).toContain("codigo");
+      expect(insert.params).toContain("8");
+    });
+  }
 
   it("órdenes: fecha prevista anterior a la apertura da 400", async () => {
     respuesta = (sql) => {

@@ -1,6 +1,8 @@
 import { Injectable } from "@nestjs/common";
 import { PoolClient } from "pg";
 import { registrarBitacora } from "../common/bitacora";
+import { Datos } from "../common/campos";
+import { siguienteNumero } from "../common/contadores";
 import { CrudConfig, CrudService, Fila } from "../common/crud.service";
 import { ContextoSesion } from "../common/decorators";
 import { DatabaseService } from "../database/database.service";
@@ -34,6 +36,15 @@ export class ProductosService extends CrudService {
 
   constructor(db: DatabaseService) {
     super(db);
+  }
+
+  protected async antesDeCrear(
+    c: PoolClient,
+    ctx: ContextoSesion,
+    datos: Datos,
+  ): Promise<Datos> {
+    const codigo = String(await siguienteNumero(c, ctx.empresaId, "productos"));
+    return { ...datos, codigo };
   }
 
   protected async despuesDeCrear(

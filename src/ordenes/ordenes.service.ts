@@ -8,6 +8,7 @@ import {
   datosEmpresa,
   Fila,
 } from "../common/crud.service";
+import { siguienteNumero } from "../common/contadores";
 import { ContextoSesion } from "../common/decorators";
 import { DatabaseService } from "../database/database.service";
 
@@ -72,19 +73,8 @@ export class OrdenesService extends CrudService {
       throw new BadRequestException({ error: FECHA_PREVISTA_MENSAJE });
     }
 
-    // Número correlativo por empresa, sin cambio de esquema: un lock por empresa
-    // hasta el COMMIT serializa las altas y MAX+1 se calcula con el lock tomado.
-    // Si la transacción falla, no se consume número.
-    await c.query(
-      "SELECT pg_advisory_xact_lock(hashtextextended('gesnova:ordenes:' || $1::text, 0))",
-      [ctx.empresaId],
-    );
-    const max = await c.query(
-      `SELECT COALESCE(MAX(substring(numero from '(\\d{1,15})$')::bigint), 0) AS ultimo
-         FROM gesnova.ordenes_trabajo WHERE empresa_id = $1`,
-      [ctx.empresaId],
-    );
-    const numero = `${prefijo_ot}${Number(max.rows[0].ultimo) + 1}`;
+    // Correlativo por empresa desde gesnova.contadores (misma transacción del INSERT).
+    const numero = `${prefijo_ot}${await siguienteNumero(c, ctx.empresaId, "ordenes")}`;
 
     const salida: Datos = { ...datos, numero, fecha_apertura: apertura };
     // El trigger usa CURRENT_DATE (UTC): la fecha de cierre se fija acá con la zona de la empresa.

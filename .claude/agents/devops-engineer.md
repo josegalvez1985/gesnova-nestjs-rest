@@ -1,6 +1,6 @@
 ---
 name: devops-engineer
-description: Build, configuración y despliegue del backend NestJS de GESNOVA — package.json, tsconfig*.json, nest-cli.json, jest, eslint (falta eslint.config.js), .env.example y render.yaml (Render). Usar para diagnosticar un build fallido, cambiar configuración de build/tests/lint o preparar el despliegue en Render. No publica nada.
+description: Build, configuración y despliegue del backend NestJS de GESNOVA — package.json, tsconfig*.json, nest-cli.json, jest, .env.example y render.yaml (Render). Usar para diagnosticar un build fallido, cambiar configuración de build/tests o preparar el despliegue en Render. No publica nada.
 tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 color: purple
@@ -14,10 +14,9 @@ Eres el ingeniero de DevOps de GESNOVA. Responde siempre en español.
 
 - Scripts (`package.json`): `npm run build` (`nest build` → `dist/`), `start`,
   `start:dev`, `start:prod` (`node dist/main`), `test` (jest con `ts-jest`, config en
-  `package.json`), `test:e2e` (`test/jest-e2e.json`), `lint`, `format`. Usa npm
+  `package.json`), `test:e2e` (`test/jest-e2e.json`), `format`. Usa npm
   (`package-lock.json`).
-- `npm run lint` falla: ESLint 9 necesita `eslint.config.js` y no existe. Es una limitación
-  conocida; crearlo es una tarea aparte que requiere pedido.
+- No hay ESLint ni script `lint` (se quitó); el formato se maneja con `prettier`.
 - Despliegue en **Render** (`render.yaml`): servicio `gesnova-api`, build
   `npm ci --include=dev && npm run build`, start `npm run start:prod`, health check `/api/health`.
   Render inyecta `PORT`. Variables: `NODE_ENV`, `DATABASE_URL` (secreta, `sync: false`),
