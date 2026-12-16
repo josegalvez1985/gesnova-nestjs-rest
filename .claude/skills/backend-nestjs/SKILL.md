@@ -12,11 +12,19 @@ TypeScript, `pg` y PostgreSQL en Neon.
 
 | Archivo | Responsabilidad |
 | --- | --- |
-| `src/main.ts` | Bootstrap, prefijo `/api`, Helmet, CORS y `ValidationPipe` |
+| `src/main.ts` | Bootstrap: crea la app y llama a `configureApp` |
+| `src/app.setup.ts` | Helmet, CORS, prefijo `/api`, filtro global y `ValidationPipe` (compartido con los e2e) |
 | `src/app.module.ts` | Módulo raíz y módulos globales |
+| `src/common/all-exceptions.filter.ts` | Filtro global: todo error sale como `{ error }` sin `statusCode` |
+| `src/common/pg-errors.ts` | `translatePgError`: códigos `pg` a 409/400 con texto en español |
+| `src/common/decorators.ts` | `@Public`, `@Roles`, `@AllowIncompleteUser`, `@UsuarioActual`, `@EmpresaId` |
+| `src/common/bitacora.ts` | `registrarBitacora`: inserta en `gesnova.bitacora` con el cliente de la transacción |
+| `src/database/pg-types.ts` | Convierte `BIGINT` y `NUMERIC` a `number` |
 | `src/database/database.service.ts` | Pool `pg`, conexión, transacciones y cierre |
-| `src/auth/auth.controller.ts` | Rutas públicas de autenticación |
-| `src/auth/auth.service.ts` | Registro, login, perfil y logout |
+| `src/auth/auth.guard.ts` | Guard global de sesión (`X-Gesnova-Token`), salvo `@Public()` |
+| `src/auth/roles.guard.ts` | Guard global de estado y rol: 403 por cambio de clave, sin rol o rol no permitido |
+| `src/auth/auth.controller.ts` | Rutas de autenticación |
+| `src/auth/auth.service.ts` | Registro, login, validación de sesión, perfil y logout |
 | `src/auth/dto/auth.dto.ts` | Validación y transformación de entrada |
 | `src/auth/auth.service.spec.ts` | Pruebas unitarias de autenticación |
 
@@ -33,15 +41,20 @@ El esquema PostgreSQL vive en `gesnova`. Las tablas principales son `empresas`,
    valores recibidos por el cliente.
 4. Usar `PoolClient` y transacciones para escrituras relacionadas. Siempre
    hacer `COMMIT` o `ROLLBACK` y liberar el cliente.
-5. Nunca aceptar `empresa_id` del cliente. La empresa sale del usuario autenticado
-   cuando exista el control de autorización.
-6. Errores en español, con el status HTTP correcto. No devolver SQL, stack trace,
-   credenciales ni estructura interna.
+5. Nunca aceptar `empresa_id` del cliente. La empresa sale de `@EmpresaId()` (usuario
+   autenticado por `AuthGuard`).
+6. Errores en español, con el status HTTP correcto, siempre como `{ error }` sin
+   `statusCode`. Lanzar `HttpException` con `{ error: "..." }`; el filtro global
+   (`src/common/all-exceptions.filter.ts`) lo deja igual. Errores de `pg` sin capturar:
+   `translatePgError`. No devolver SQL, stack trace, credenciales ni estructura interna.
 7. Contraseñas con bcrypt. El token se devuelve una sola vez al cliente; solo se
    guarda su SHA-256 en `gesnova.sesiones`.
-8. Registrar escrituras importantes en `gesnova.bitacora` cuando el flujo lo
-   requiera.
-9. Mantener las respuestas compatibles con el frontend: `auth/login` devuelve
+8. Registrar escrituras importantes en `gesnova.bitacora` con `registrarBitacora`
+   (`src/common/bitacora.ts`) cuando el flujo lo requiera. `auth.service.ts` aún inserta
+   directo en la bitácora.
+9. Rutas nuevas protegidas por defecto. Usar `@Public()` solo cuando la ruta deba ser
+   pública; `@Roles(...)` para restringir por rol.
+10. Mantener las respuestas compatibles con el frontend: `auth/login` devuelve
    `{ token, vence_en, usuario }`; `auth/yo` devuelve el perfil.
 
 ## Autenticación actual
@@ -56,8 +69,14 @@ de cinco intentos fallidos. Una sesión dura 8 horas o 30 días con `recordar: t
 Un usuario con `estado = 'Suspendido'` pierde sus sesiones y recibe 401 en `login`
 (con clave correcta) y en `auth/yo`.
 
-Errores: `{ error }` en español. Los 400 de `ValidationPipe` los formatea
-`exceptionFactory` en `src/main.ts`; el JSON malformado es la excepción conocida.
+Guards globales (registrados con `APP_GUARD` en `src/auth/auth.module.ts`, en este orden):
+`AuthGuard` valida `X-Gesnova-Token` y deja el usuario en la petición; `RolesGuard` aplica el
+estado (cambio de clave, sin rol) y `@Roles`. Públicas: `GET /api/health`, `GET /api/db/health`,
+`POST /api/auth/registro`, `POST /api/auth/login`, `POST /api/auth/logout`.
+
+Errores: `{ error }` en español, sin `statusCode`. Los 400 de `ValidationPipe` los formatea
+`exceptionFactory` en `src/app.setup.ts`. El JSON malformado también sale como `{ error }`
+(`"El JSON enviado no es válido"`).
 
 ## Al terminar
 

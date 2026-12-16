@@ -12,7 +12,7 @@ Correr en primer plano y reportar la salida real:
 | Paso | Comando | Resultado esperado |
 | --- | --- | --- |
 | Build | `npm run build` | Compila NestJS sin errores |
-| Tests | `npm test -- --runInBand` | Las 4 pruebas de `auth.service.spec.ts` pasan (con `DatabaseService` mockeado) |
+| Tests | `npm test -- --runInBand` | Todas las pruebas `src/**/*.spec.ts` pasan (con `DatabaseService` mockeado) |
 | Lint dirigido | `npx eslint <archivos .ts cambiados>` | No disponible sin `eslint.config.js` |
 | Type-check | `npx tsc --noEmit` | Sin errores |
 
@@ -37,8 +37,9 @@ Para `auth/yo` sin token se espera `401` con `{ "error": "Sesión no iniciada" }
 
 Para un registro con datos inválidos (por ejemplo, `clave` sin números) se espera
 `400` con `{ "error": "La contraseña debe tener entre 8 y 100 caracteres, con letras y números" }`.
-Un JSON malformado responde `400` en formato Nest (`message`, `error: "Bad Request"`,
-`statusCode`): es la excepción conocida, no se considera fallo del cambio.
+Un JSON malformado responde `400` con `{ "error": "El JSON enviado no es válido" }`. Una ruta
+inexistente responde `404` con `{ "error": "No se encontró el recurso" }`. Ninguna respuesta de
+error debe traer `statusCode`.
 
 Un usuario suspendido (`gesnova.usuarios.estado = 'Suspendido'`) recibe `401` con
 `{ "error": "Tu cuenta está suspendida. Comunicate con el administrador de tu empresa." }`

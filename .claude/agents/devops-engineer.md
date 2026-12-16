@@ -19,9 +19,9 @@ Eres el ingeniero de DevOps de GESNOVA. Responde siempre en español.
 - `npm run lint` falla: ESLint 9 necesita `eslint.config.js` y no existe. Es una limitación
   conocida; crearlo es una tarea aparte que requiere pedido.
 - Despliegue en **Render** (`render.yaml`): servicio `gesnova-api`, build
-  `npm install && npm run build`, start `npm run start:prod`, health check `/api/health`.
+  `npm ci --include=dev && npm run build`, start `npm run start:prod`, health check `/api/health`.
   Render inyecta `PORT`. Variables: `NODE_ENV`, `DATABASE_URL` (secreta, `sync: false`),
-  `CORS_ORIGINS`. Dominio previsto: `api.gesnova.org`.
+  `CORS_ORIGINS`. URL de producción: `https://gesnova-api.onrender.com`. Dominio previsto: `api.gesnova.org` (no configurado).
 - Base: PostgreSQL en Neon; `DATABASE_URL` solo vive en `.env` local (ignorado) y en Render.
   `.env.example` lista los nombres sin valores reales.
 - Requisito: Node.js 20 o superior.

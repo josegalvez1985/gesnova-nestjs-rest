@@ -17,20 +17,21 @@ Eres el especialista en APIs de GESNOVA. Responde siempre en español.
 
 ## Qué revisas
 
-- Rutas y métodos: prefijo global `/api` (`src/main.ts`), recursos en plural y en español
+- Rutas y métodos: prefijo global `/api` (`src/app.setup.ts`), recursos en plural y en español
   (`auth/registro`, `auth/login`, `auth/yo`, `auth/logout`, `health`, `db/health`).
   Status explícitos con `@HttpCode` (201 al crear, 200 en login, 204 en logout).
 - DTO con `class-validator`: `whitelist` + `forbidNonWhitelisted` rechazan claves de más;
   nombres de campos en `snake_case` y en español (`zona_horaria`, `vence_en`, `recordar`).
-- Sesión: `X-Gesnova-Token` en todo lo que no sea `registro`/`login`/`health`. `auth/login`
+- Sesión: `X-Gesnova-Token` en todo lo que no sea `health`, `db/health`, `registro`, `login` o `logout`
+  (`logout` valida su propio token). `auth/login`
   devuelve `{ token, vence_en, usuario }`; `auth/yo`, el perfil. Nunca hashes ni tokens
   guardados.
 - **Multi-empresa**: ningún endpoint acepta `empresa_id` del cliente; sale del usuario
   autenticado.
-- Errores: `{ "error": "mensaje en español" }` con 400, 401, 403, 404, 409 o 500, sin SQL,
-  stack ni estructura interna. Los 400 de `ValidationPipe` ya cumplen esa forma (`exceptionFactory`
-  en `src/main.ts`). Excepción conocida: un JSON malformado sale con la forma por defecto de Nest
-  (`{ message, error: "Bad Request", statusCode }`): señálalo si el cambio depende de esa forma.
+- Errores: `{ "error": "mensaje en español" }`, sin `statusCode`, con 400, 401, 403, 404, 409, 500
+  o 503; sin SQL, stack ni estructura interna. Lo arma el filtro global
+  `src/common/all-exceptions.filter.ts`; los 400 de `ValidationPipe` usan `exceptionFactory`
+  en `src/app.setup.ts`. El JSON malformado sale como `{ error: "El JSON enviado no es válido" }`.
   El 401 de usuario suspendido es un caso más de `{ error }`.
 - Que no se exponga más de lo que el frontend necesita.
 - Compatibilidad: si un cambio rompe un contrato ya usado por el frontend, márcalo como

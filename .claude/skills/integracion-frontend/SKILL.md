@@ -13,9 +13,9 @@ allí. Este repo solo garantiza un contrato estable y fácil de consumir.
 | Entorno | URL |
 | --- | --- |
 | Desarrollo | `http://localhost:3000/api` |
-| Producción | `https://api.gesnova.org/api` |
+| Producción | `https://gesnova-api.onrender.com/api` (`api.gesnova.org` previsto, no configurado) |
 
-Todas las rutas llevan el prefijo global `/api` (`src/main.ts`).
+Todas las rutas llevan el prefijo global `/api` (`src/app.setup.ts`, aplicado desde `src/main.ts`).
 
 ## Respuestas
 
@@ -28,16 +28,18 @@ Todas las rutas llevan el prefijo global `/api` (`src/main.ts`).
 
 ## Errores
 
-- Forma única: `{ "error": "mensaje en español" }` con el status correcto; el frontend
-  muestra `error` tal cual al usuario.
-- 401 distingue `"Sesión no iniciada"` (falta el token) de `"Sesión vencida"`: en ambos casos
-  el frontend borra la sesión y vuelve al login.
+- Forma única en todos los errores: `{ "error": "mensaje en español" }`, sin `statusCode`, con
+  status 400, 401, 403, 404, 409, 500 o 503. El frontend muestra `error` tal cual al usuario.
+- 401 distingue `"Sesión no iniciada"` (falta el token) de `"Sesión vencida"` (formato inválido,
+  inexistente o vencido): en ambos casos el frontend borra la sesión y vuelve al login.
 - 401 de usuario suspendido (`"Tu cuenta está suspendida. Comunicate con el administrador de tu empresa."`):
   el frontend borra la sesión, vuelve al login y muestra el mensaje tal cual.
+- 403 (`"No tenés permiso para esta acción"`, o los mensajes de sin rol y cambio de clave pendiente):
+  el frontend muestra el mensaje y **no cierra sesión**. Hoy ninguna ruta responde 403.
 - 409 para duplicados (`"Ya existe una cuenta con ese correo"`), 400 para validación.
-- Los 400 de `ValidationPipe` ya salen como `{ error }` en español. Excepción conocida: un
-  JSON malformado responde con la forma por defecto de Nest (`{ message, error: "Bad Request", statusCode }`).
-  El frontend debe leer `error` y, si falta, usar un texto genérico.
+- JSON malformado: 400 `"El JSON enviado no es válido"`. Ruta inexistente: 404 `"No se encontró el recurso"`.
+  Error no controlado: 500 `"Ocurrió un error, intentá de nuevo"`.
+- El frontend debe leer `error` y, si no es texto, usar un mensaje genérico.
 
 ## Sesión
 
@@ -49,8 +51,17 @@ Todas las rutas llevan el prefijo global `/api` (`src/main.ts`).
 
 - Orígenes permitidos en `CORS_ORIGINS` (separados por coma; por defecto
   `http://localhost:5173`), con `credentials: true`.
+- Producción (`render.yaml`): `https://josegalvez1985.github.io` y `http://localhost:8080`.
+  Desarrollo (`.env.example`): `http://localhost:5173` y `http://localhost:8080`.
 - Un origen nuevo del frontend se agrega en `.env` local y en Render, no en el código.
-- El preflight debe aceptar `Content-Type` y `X-Gesnova-Token`.
+- Métodos: `GET`, `POST`, `PATCH`, `DELETE`, `OPTIONS`. El preflight debe aceptar `Content-Type`
+  y `X-Gesnova-Token`.
+
+## Rutas protegidas
+
+- Por defecto, toda ruta exige `X-Gesnova-Token` (`AuthGuard`). Son públicas solo `GET /api/health`,
+  `GET /api/db/health`, `POST /api/auth/registro`, `POST /api/auth/login` y `POST /api/auth/logout`.
+- Ids y montos llegan como número JSON (no string).
 
 ## Ejemplo de consumo (mantener en `README.md`)
 

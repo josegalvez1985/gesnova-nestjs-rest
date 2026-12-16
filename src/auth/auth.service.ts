@@ -11,6 +11,7 @@ import { PoolClient } from "pg";
 import { DatabaseService } from "../database/database.service";
 import { LoginDto, RegisterDto } from "./dto/auth.dto";
 
+const TOKEN_FORMAT = /^[0-9a-f]{64}$/;
 const SUSPENDED_MESSAGE =
   "Tu cuenta está suspendida. Comunicate con el administrador de tu empresa.";
 
@@ -28,12 +29,24 @@ type UserRow = {
   empresa: string;
 };
 
+export type SessionUser = {
+  usuario_id: number;
+  empresa_id: number;
+  rol: string | null;
+  rol_id: number | null;
+  nombre: string;
+  username: string;
+  email: string;
+  empresa: string;
+  cambiar_clave: boolean;
+};
+
 type Profile = {
   id: number;
   nombre: string;
   username: string;
   email: string;
-  rol: string;
+  rol: string | null;
   empresa_id: number;
   empresa: string;
   cambiar_clave: boolean;
@@ -273,23 +286,37 @@ export class AuthService {
   }
 
   async profile(token?: string): Promise<Profile> {
+    return this.profileFromSession(await this.validateSession(token));
+  }
+
+  /**
+   * Valida el token y devuelve el usuario de la sesión (rol leído de la base
+   * en cada llamada). Un usuario suspendido pierde sus sesiones y recibe 401.
+   */
+  async validateSession(token?: string): Promise<SessionUser> {
     if (!token) {
       throw new UnauthorizedException({ error: "Sesión no iniciada" });
+    }
+    if (!TOKEN_FORMAT.test(token)) {
+      throw new UnauthorizedException({ error: "Sesión vencida" });
     }
 
     const client = await this.databaseService.getClient();
     try {
       const result = await client.query(
         `SELECT u.usuario_id, u.nombre, u.username, u.email, u.estado,
-                r.nombre AS rol, e.empresa_id, e.nombre_comercial AS empresa
+                u.rol_id, r.nombre AS rol,
+                e.empresa_id, e.nombre_comercial AS empresa
            FROM gesnova.sesiones s
            JOIN gesnova.usuarios u ON u.usuario_id = s.usuario_id
-           JOIN gesnova.roles r ON r.rol_id = u.rol_id
+           LEFT JOIN gesnova.roles r ON r.rol_id = u.rol_id
            JOIN gesnova.empresas e ON e.empresa_id = u.empresa_id
           WHERE s.token_hash = $1 AND s.vence_en > NOW()`,
         [this.hashToken(token)],
       );
-      const row = result.rows[0] as UserRow | undefined;
+      const row = result.rows[0] as
+        | (UserRow & { rol_id: string | number | null })
+        | undefined;
       if (!row) {
         throw new UnauthorizedException({ error: "Sesión vencida" });
       }
@@ -300,16 +327,42 @@ export class AuthService {
         );
         throw new UnauthorizedException({ error: SUSPENDED_MESSAGE });
       }
-      return this.buildProfile(row);
+      return {
+        usuario_id: Number(row.usuario_id),
+        empresa_id: Number(row.empresa_id),
+        rol: row.rol ?? null,
+        rol_id: row.rol_id == null ? null : Number(row.rol_id),
+        nombre: row.nombre,
+        username: row.username,
+        email: row.email,
+        empresa: row.empresa,
+        // Pendiente 17: usuarios.cambiar_clave no existe en el esquema.
+        // Cuando se apruebe, leer u.cambiar_clave aquí; el guard ya lo respeta.
+        cambiar_clave: false,
+      };
     } finally {
       client.release();
     }
+  }
+
+  profileFromSession(user: SessionUser): Profile {
+    return {
+      id: user.usuario_id,
+      nombre: user.nombre,
+      username: user.username,
+      email: user.email,
+      rol: user.rol,
+      empresa_id: user.empresa_id,
+      empresa: user.empresa,
+      cambiar_clave: user.cambiar_clave,
+    };
   }
 
   async logout(token?: string): Promise<void> {
     if (!token) {
       throw new UnauthorizedException({ error: "Sesión no iniciada" });
     }
+    if (!TOKEN_FORMAT.test(token)) return;
 
     const client = await this.databaseService.getClient();
     try {

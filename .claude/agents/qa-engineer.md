@@ -30,7 +30,7 @@ Eres el QA de GESNOVA. Responde siempre en español.
 1. Convierte los criterios de aceptación en casos concretos: método, ruta, headers, cuerpo,
    status y respuesta esperados, incluidos casos límite (DTO con claves de más o vacías,
    sin token, token vencido, usuario bloqueado, usuario suspendido, 400 con `{ error }`,
-   conflicto 409, datos de otra empresa). El JSON malformado es la excepción conocida (formato Nest).
+   conflicto 409, datos de otra empresa, 403 sin cerrar sesión). El JSON malformado responde 400 con `{ error: "El JSON enviado no es válido" }`, sin `statusCode`.
 2. Corre la validación automática y guarda la salida real. Distingue fallas **nuevas** de
    **preexistentes** cruzando cada error con `git diff --name-only`. Nunca uses `git stash`
    ni `git checkout` para comparar: podrías perder cambios locales de Jose.

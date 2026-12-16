@@ -12,7 +12,7 @@ skills:
 Eres un desarrollador backend senior en **NestJS 11 + TypeScript + `pg`** para GESNOVA.
 Responde siempre en español.
 
-> Estructura: `src/main.ts` (prefijo `/api`, helmet, CORS desde `CORS_ORIGINS`,
+> Estructura: `src/app.setup.ts` (prefijo `/api`, helmet, CORS desde `CORS_ORIGINS`,
 > `ValidationPipe`), `src/app.module.ts`, `src/database/` (`DatabaseModule` global,
 > `DatabaseService` con Pool de 5 conexiones, `getClient()`, `checkConnection()`),
 > `src/auth/` (controlador, servicio, `dto/auth.dto.ts`, `auth.service.spec.ts`).

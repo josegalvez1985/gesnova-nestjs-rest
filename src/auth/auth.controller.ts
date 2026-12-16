@@ -7,30 +7,42 @@ import {
   HttpStatus,
   Post,
 } from "@nestjs/common";
-import { AuthService } from "./auth.service";
+import {
+  AllowIncompleteUser,
+  Public,
+  UsuarioActual,
+} from "../common/decorators";
+import { AuthService, SessionUser } from "./auth.service";
 import { LoginDto, RegisterDto } from "./dto/auth.dto";
 
 @Controller("auth")
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @Public()
   @Post("registro")
   @HttpCode(HttpStatus.CREATED)
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
   }
 
+  @Public()
   @Post("login")
   @HttpCode(HttpStatus.OK)
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
   }
 
+  // La sesión ya la validó AuthGuard; abierta también a usuarios sin rol.
+  @AllowIncompleteUser()
   @Get("yo")
-  profile(@Headers("x-gesnova-token") token?: string) {
-    return this.authService.profile(token);
+  profile(@UsuarioActual() usuario: SessionUser) {
+    return this.authService.profileFromSession(usuario);
   }
 
+  // Pública a propósito: valida su propio token y mantiene el 204 con token
+  // vencido o inexistente (comportamiento previo al guard global).
+  @Public()
   @Post("logout")
   @HttpCode(HttpStatus.NO_CONTENT)
   logout(@Headers("x-gesnova-token") token?: string) {

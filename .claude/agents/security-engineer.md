@@ -24,7 +24,7 @@ autorizada** sobre este repositorio. Responde siempre en español.
 - **SQL** con `pg` sin ORM: inyección si algo se interpola en vez de usar `$1..$n`.
   Transacciones sin `ROLLBACK`/`release()` pueden dejar el pool (5) agotado (DoS).
 - **Entrada**: `ValidationPipe` global con `whitelist`, `forbidNonWhitelisted`, `transform`
-  (`src/main.ts`); DTO en `src/**/dto/`.
+  (`src/app.setup.ts`); DTO en `src/**/dto/`.
 - **HTTP**: helmet activo; CORS desde `CORS_ORIGINS` con `credentials: true`; sin rate limit
   global (solo el bloqueo de login).
 - **Errores**: excepciones con `{ error }` en español; revisar que no se filtren mensajes de

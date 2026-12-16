@@ -15,9 +15,11 @@ Actualizado el 16/12/2026.
 - Contraseñas: bcrypt con 12 rondas.
 - Sesiones: token aleatorio en `X-Gesnova-Token`; solo se guarda su SHA-256.
 - Frontend compatible: usa `/api` y `X-Gesnova-Token`.
-- Pendiente: autorización por rol y aislamiento por empresa, cambio de contraseña,
-  recuperación, módulos CRUD de negocio, `eslint.config.js`, despliegue en Render
-  y `api.gesnova.org`. Ver [Próximos pasos](#próximos-pasos).
+- Autorización: guards globales de sesión y de rol (`AuthGuard`, `RolesGuard`). Todavía
+  ninguna ruta usa `@Roles`, y falta el aislamiento por empresa en los endpoints de negocio.
+- Producción: `https://gesnova-api.onrender.com/api` (Render). `api.gesnova.org` queda como dominio futuro.
+- Pendiente: aplicar `@Roles` y aislamiento por empresa a los endpoints de negocio, cambio de contraseña,
+  recuperación, módulos CRUD de negocio y `eslint.config.js`. Ver [Próximos pasos](#próximos-pasos).
 
 ## Requisitos
 
@@ -95,29 +97,45 @@ enviar el token en el header `X-Gesnova-Token`.
 
 ### Contrato de errores
 
-Los errores 400 (validación), 401 y 409 responden `{ "error": "mensaje en español" }` con el
-status HTTP correspondiente. El frontend muestra `error` tal cual.
+Todos los errores responden `{ "error": "mensaje en español" }`, sin `statusCode`, con el status HTTP
+correspondiente. El frontend muestra `error` tal cual. Los textos de la tabla siguiente son los que
+devuelve el backend hoy.
 
 | Status | Cuándo | Ejemplos de `error` |
 | --- | --- | --- |
 | 400 | Datos no válidos (DTO) | `"La contraseña debe tener entre 8 y 100 caracteres, con letras y números"`, `"El campo \"rol\" no está permitido"` |
 | 401 | Sesión no iniciada | `"Sesión no iniciada"` (falta `X-Gesnova-Token`) |
-| 401 | Sesión vencida o cerrada | `"Sesión vencida"` (token inexistente, vencido o borrado con logout) |
+| 401 | Sesión vencida o cerrada | `"Sesión vencida"` (token con formato inválido, inexistente, vencido o borrado con logout) |
 | 401 | Credenciales | `"Usuario o contraseña incorrectos"`; tras 5 fallos, `"Ingreso bloqueado por 5 intentos fallidos. Probá de nuevo en 15 minutos."` |
 | 401 | Usuario suspendido | `"Tu cuenta está suspendida. Comunicate con el administrador de tu empresa."` |
 | 409 | Duplicados | `"Ya existe una empresa con ese RUC"`, `"Ese nombre de usuario ya está en uso"`, `"Ya existe una cuenta con ese correo"` |
 
-Otras respuestas de error no usan el formato `{ error }`:
+Errores generales, también con `{ "error": "..." }` (filtro global `src/common/all-exceptions.filter.ts`):
 
-| Status | Cuándo | Formato |
+| Status | Cuándo | `error` |
 | --- | --- | --- |
-| 400 | JSON del cuerpo malformado (lo genera el parser de Nest antes de `ValidationPipe`; pendiente de unificar) | `{ "message": "...", "error": "Bad Request", "statusCode": 400 }` |
-| 404 | Ruta inexistente | `{ "message": "Cannot GET /api/...", "error": "Not Found", "statusCode": 404 }` (el verbo cambia según la petición) |
-| 503 | `GET /api/db/health` con la base caída (`src/database/database.controller.ts`) | `{ "status": "disconnected", "message": "No se pudo conectar con PostgreSQL" }` |
-| 500 | Error interno no controlado (p. ej. falla de `pg`) | `{ "statusCode": 500, "message": "Internal server error" }`. Formato por defecto de Nest; no verificado en runtime. |
+| 400 | JSON del cuerpo malformado | `"El JSON enviado no es válido"` |
+| 403 | Rol sin permiso, usuario sin rol o con cambio de clave pendiente | `"No tenés permiso para esta acción"`, `"Tu usuario todavía no tiene un rol asignado. ..."` |
+| 404 | Ruta inexistente | `"No se encontró el recurso"` |
+| 503 | `GET /api/db/health` con la base caída | `"No se pudo conectar con PostgreSQL"` |
+| 500 | Error inesperado (incluido pg sin mapear) | `"Ocurrió un error, intentá de nuevo"` (el detalle real solo va al log) |
+
+Errores de `pg` no capturados se traducen con `translatePgError` (`src/common/pg-errors.ts`):
+`23503` y `23505` a 409, `23514`, `22P02` y `22007` a 400.
+
+### Rutas protegidas
+
+Un guard global (`AuthGuard`) exige `X-Gesnova-Token` en **todas** las rutas, salvo las marcadas con
+`@Public()`: `GET /api/health`, `GET /api/db/health`, `POST /api/auth/registro`,
+`POST /api/auth/login` y `POST /api/auth/logout` (esta valida su propio token). Una ruta nueva queda
+protegida por defecto. `RolesGuard` (`src/auth/roles.guard.ts`) corre después de `AuthGuard`: responde 403
+si el usuario tiene cambio de clave pendiente o no tiene rol, y si la ruta lleva `@Roles(...)` y el rol
+no está permitido. Solo `GET /api/auth/yo` se abre a usuarios sin rol (`@AllowIncompleteUser()`).
+Decoradores en `src/common/decorators.ts`: `@Public()`, `@Roles(...)`, `@AllowIncompleteUser()`,
+`@UsuarioActual()` y `@EmpresaId()`. La empresa se lee con `@EmpresaId()`, nunca del cliente.
 
 Los 400 de validación toman el primer mensaje del DTO (`exceptionFactory` en
-`src/main.ts`). Si no hay mensaje, responden `"Datos no válidos"`.
+`src/app.setup.ts`). Si no hay mensaje, responden `"Datos no válidos"`.
 
 ### Usuarios suspendidos
 
@@ -154,24 +172,26 @@ Render puede ejecutar estos comandos:
 - **Build Command:** `npm ci --include=dev && npm run build` (con `NODE_ENV=production`, `npm install` omite devDependencies y `nest build` falla)
 - **Start Command:** `npm run start:prod`
 
-Configurar en Render las variables `DATABASE_URL`, `NODE_ENV=production`, `NODE_VERSION=20.18.0` y `CORS_ORIGINS=https://josegalvez1985.github.io`. Es un valor provisorio (el front se publica en GitHub Pages); cuando el front pase a gesnova.org habrá que agregar `https://gesnova.org` y `https://www.gesnova.org`. El origen va solo con esquema y host, sin ruta ni `/` final.
+Configurar en Render las variables `DATABASE_URL`, `NODE_ENV=production`, `NODE_VERSION=20.18.0` y `CORS_ORIGINS=https://josegalvez1985.github.io,http://localhost:8080`. Es un valor provisorio (el front se publica en GitHub Pages); cuando el front pase a gesnova.org habrá que agregar `https://gesnova.org` y `https://www.gesnova.org`. El origen va solo con esquema y host, sin ruta ni `/` final.
 
 Render asigna automáticamente la variable `PORT`; la aplicación ya la utiliza.
 
 ## 5. Conectar React
 
-Desde React, la URL base de la API será, por ejemplo:
+Desde React, la URL base de producción es:
 
 ```text
-https://api.gesnova.org/api
+https://gesnova-api.onrender.com/api
 ```
+
+`api.gesnova.org` es el dominio previsto; cuando esté configurado, cambia solo la URL base.
 
 Guía de integración para el frontend: [`docs/integracion-frontend.md`](docs/integracion-frontend.md).
 
 Ejemplo con `fetch`:
 
 ```javascript
-const respuesta = await fetch('https://api.gesnova.org/api/health');
+const respuesta = await fetch('https://gesnova-api.onrender.com/api/health');
 const datos = await respuesta.json();
 console.log(datos);
 ```
@@ -219,27 +239,36 @@ reales. Esas partes se verifican con `curl` o Postman contra la API en marcha.
 src/
   auth/
     auth.controller.ts
+    auth.guard.ts
     auth.module.ts
     auth.service.ts
     auth.service.spec.ts
+    roles.guard.ts
     dto/
       auth.dto.ts
   database/
     database.controller.ts
     database.module.ts
     database.service.ts
+    pg-types.ts
   app.controller.ts
   app.module.ts
   app.service.ts
+  app.setup.ts
+  common/
+    all-exceptions.filter.ts
+    bitacora.ts
+    decorators.ts
+    pg-errors.ts
   main.ts
 ```
 
 ## Próximos pasos
 
-1. Agregar guardas y autorización por rol, con aislamiento por empresa. Es requisito
-   antes de publicar endpoints de negocio.
+1. Aplicar `@Roles(...)` y aislamiento por empresa a los endpoints de negocio. Es requisito
+   antes de publicarlos.
 2. Implementar cambio de contraseña y recuperación.
 3. Crear módulos REST según las tablas reales de Gesnova.
 4. Agregar `eslint.config.js` para que `npm run lint` funcione.
-5. Desplegar el servicio en Render y configurar `api.gesnova.org`.
-6. Hacer que el JSON malformado responda con `{ "error": "..." }` (hoy sale en formato Nest).
+5. Configurar el dominio `api.gesnova.org` sobre el servicio de Render (hoy responde en `gesnova-api.onrender.com`).
+6. Aprobar y aplicar los cambios de esquema pendientes (rol_id NULL, cambiar_clave, ot_ultimo_numero, zona horaria) y cargar `database/seeds.sql`.

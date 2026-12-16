@@ -144,7 +144,7 @@ describe("AuthService", () => {
       .mockResolvedValueOnce({ rows: [{ usuario_id: 20, estado: "Suspendido" }] })
       .mockResolvedValueOnce({ rows: [] });
 
-    await expect(service.profile("token-valido")).rejects.toMatchObject({
+    await expect(service.profile("a".repeat(64))).rejects.toMatchObject({
       status: 401,
       response: {
         error:

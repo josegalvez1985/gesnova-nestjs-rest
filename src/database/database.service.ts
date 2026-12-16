@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Pool, PoolClient } from "pg";
+import "./pg-types";
 
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {

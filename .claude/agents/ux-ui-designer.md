@@ -26,8 +26,8 @@ frontend React (otro repositorio). Responde siempre en español.
 
 - **Mensajes**: en español neutro, claros, accionables y sin culpar al usuario; sin jerga
   técnica ni detalles internos. Consistencia de tono entre módulos. Los errores de
-  `ValidationPipe` ya salen en español con `{ error }`; el JSON malformado sigue en inglés
-  con otra forma (`message: [...]`): señálalo.
+  `ValidationPipe` ya salen en español con `{ error }`; el JSON malformado también sale
+  en español con `{ error }`. Si un texto de error queda en inglés o con otra forma, señálalo.
 - **Seguridad percibida**: login con mensaje genérico ("Usuario o contraseña incorrectos");
   bloqueo explicado con cuánto esperar; diferencia útil entre "Sesión no iniciada" y
   "Sesión vencida"; mensaje de cuenta suspendida que explica a quién consultar.
