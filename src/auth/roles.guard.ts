@@ -16,15 +16,15 @@ export const NO_ROLE_MESSAGE =
   "Tu usuario todavía no tiene un rol asignado. Pedile a un administrador de tu empresa que te lo asigne.";
 export const PASSWORD_CHANGE_MESSAGE =
   "Tenés que cambiar tu contraseña antes de continuar";
+const ROL_SOLO_LECTURA = "Solo lectura";
 export const FORBIDDEN_MESSAGE = "No tenés permiso para esta acción";
 
 /**
  * Guard global de estado y roles (sección 1.9). Corre después de AuthGuard.
  * Orden: cambio de clave pendiente -> sin rol -> permiso del rol (@Roles).
  *
- * TODO(pendiente 1): matriz de permisos por rol sin definir. Hasta entonces los endpoints de
- * negocio (clientes, órdenes, empresa, etc.) no usan @Roles: cualquier usuario autenticado de la
- * empresa con rol asignado puede leer y escribir. Al decidirla, aplicar @Roles por controlador.
+ * Luego, el rol "Solo lectura" solo puede usar GET/HEAD/OPTIONS (403 en cualquier escritura).
+ * Sin @Roles, cualquier otro rol asignado pasa; hoy solo PATCH /empresa lo usa (Administrador).
  */
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -36,7 +36,8 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    const user = context.switchToHttp().getRequest().usuario as
+    const request = context.switchToHttp().getRequest();
+    const user = request.usuario as
       | SessionUser
       | undefined;
     // Sin usuario no hubo autenticación: nunca se permite por defecto.
@@ -57,6 +58,14 @@ export class RolesGuard implements CanActivate {
 
     const roles = this.reflector.getAllAndOverride<string[]>(ROLES_KEY, targets);
     if (roles?.length && !roles.includes(user.rol)) {
+      throw new ForbiddenException({ error: FORBIDDEN_MESSAGE });
+    }
+
+    const metodo = String(request.method ?? "").toUpperCase();
+    if (
+      user.rol === ROL_SOLO_LECTURA &&
+      !["GET", "HEAD", "OPTIONS"].includes(metodo)
+    ) {
       throw new ForbiddenException({ error: FORBIDDEN_MESSAGE });
     }
     return true;

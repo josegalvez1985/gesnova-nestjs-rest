@@ -27,7 +27,7 @@ Entorno: local (`npm run start:dev`) o Render. Logs de NestJS en la consola o en
 | 400 `"El JSON enviado no es válido"` | JSON malformado | Body-parser; revisar el cuerpo enviado (JSON válido) |
 | 401 "Sesión no iniciada" | Auth | Falta el header `X-Gesnova-Token`. Una ruta nueva sin `@Public()` también responde esto si el cliente no la envía |
 | 401 "Sesión vencida" | Auth | Token con formato inválido, vencido (8 h / 30 días), borrado con logout, o usuario suspendido que ya fue desconectado |
-| 403 "No tenés permiso para esta acción" / mensaje de sin rol o de cambio de clave | Guard de rol | `src/auth/roles.guard.ts`; el 403 no cierra sesión. Hoy ninguna ruta usa `@Roles` |
+| 403 "No tenés permiso para esta acción" / mensaje de sin rol o de cambio de clave | Guard de rol | `src/auth/roles.guard.ts`; el 403 no cierra sesión. "Solo lectura" recibe 403 en toda escritura; `@Roles` solo en `PATCH /empresa` (Administrador) |
 | 401 "Tu cuenta está suspendida…" | Auth | `gesnova.usuarios.estado = 'Suspendido'`; login o `auth/yo` borran sus sesiones (`src/auth/auth.service.ts`) |
 | 401 "Usuario o contraseña incorrectos" / bloqueo | Auth | Credenciales, o 5 fallos → 15 min de bloqueo (`src/auth/auth.service.ts`) |
 | 409 "Ya existe…" | SQL | Código pg `23505` (único violado), mapeado en el servicio |

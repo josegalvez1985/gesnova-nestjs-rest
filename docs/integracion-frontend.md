@@ -244,7 +244,7 @@ En los tres casos: limpiar la sesión local y enviar al login mostrando el mensa
 
 ### 4.7 Endpoints de negocio (CRUD)
 
-Todos exigen `X-Gesnova-Token` y un usuario **con rol asignado** (si no: 403, ver sección 3). La empresa sale **siempre de la sesión**: nunca se envía `empresa_id` (si se manda, 400 `El campo "empresa_id" no está permitido`). Un `:id` de otra empresa responde 404 igual que uno inexistente. Hoy **cualquier rol** puede usarlos: la matriz de permisos está pendiente.
+Todos exigen `X-Gesnova-Token` y un usuario **con rol asignado** (si no: 403, ver sección 3). La empresa sale **siempre de la sesión**: nunca se envía `empresa_id` (si se manda, 400 `El campo "empresa_id" no está permitido`). Un `:id` de otra empresa responde 404 igual que uno inexistente. El rol "Solo lectura" solo puede hacer GET (en POST/PATCH/DELETE recibe 403 `No tenés permiso para esta acción`) y `PATCH /empresa` es solo para Administrador; para el resto, cualquier otro rol puede usarlos (matriz de permisos pendiente).
 
 #### Reglas comunes
 
@@ -523,9 +523,9 @@ Errores de todos estos endpoints (mismo formato `{ "error": "..." }`):
 | --- | --- |
 | 400 | Campo faltante, tipo o valor inválido, campo no permitido, FK inexistente o de otra empresa, id inválido, fechas incoherentes |
 | 401 | Sin sesión, vencida o usuario suspendido |
-| 403 | Usuario sin rol asignado o con cambio de clave pendiente |
+| 403 | Usuario sin rol asignado o con cambio de clave pendiente; rol "Solo lectura" en POST/PATCH/DELETE (`No tenés permiso para esta acción`); rol distinto de Administrador en `PATCH /empresa` (mismo texto) |
 | 404 | `:id` inexistente o de otra empresa: `No se encontró el registro` |
-| 409 | Código/RUC/vínculo duplicado o borrado de un registro referenciado |
+| 409 | Código/RUC/vínculo duplicado o borrado de un registro referenciado. Productos y equipos (el código se genera en el servidor): `Ya existe un producto con ese código, intentá de nuevo` / `Ya existe un equipo con ese código, intentá de nuevo` |
 
 ## 5. Tipos TypeScript
 
@@ -571,7 +571,7 @@ Los ids llegan como número JSON, no como string: pg convierte los `BIGINT` y `N
 2. **Login:** `POST /auth/login`; guardar `{ token, vence_en, usuario }` según `recordar`.
 3. **Al cargar la app:** si hay sesión guardada y `vence_en` es futuro, llamar `GET /auth/yo`. 200 → actualizar el usuario en memoria; 401 → limpiar y enviar al login. Sin sesión → login.
 4. **401 global:** un 401 de cualquier ruta que no sea `/auth/login`, `/auth/registro` o `/auth/logout` significa sesión no iniciada, vencida o suspendida → limpiar sesión y redirigir al login. Un 401 de `/auth/login` es de credenciales: mostrarlo en el formulario (si redirigís, entrás en bucle). Un 401 de `/auth/logout` significa que ya no había sesión: limpiar localmente, sin redirigir.
-5. **403:** mostrar el mensaje que trae `error` y **no cerrar sesión**. Solo un 401 lleva al login. Hoy solo responde 403 un usuario sin rol (ver sección 9).
+5. **403:** mostrar el mensaje que trae `error` y **no cerrar sesión**. Solo un 401 lleva al login. Responde 403 un usuario sin rol, un "Solo lectura" que intenta escribir (POST/PATCH/PUT/DELETE) y un rol distinto de Administrador en `PATCH /empresa` (ver sección 9).
 6. **Logout:** `POST /auth/logout` y limpiar la sesión local siempre.
 
 ## 7. Cliente fetch mínimo
@@ -701,7 +701,7 @@ async function logout() {
 
 ## 9. Lo que todavía no existe
 
-- **Restricción por rol:** el perfil trae `rol`, pero ningún endpoint usa `@Roles` (matriz de permisos pendiente). Hoy cualquier usuario con rol puede usar todo, incluido `PATCH /empresa`; el 403 solo aparece por usuario sin rol.
+- **Restricción por rol:** el perfil trae `rol`. "Solo lectura" recibe 403 en toda escritura y `PATCH /empresa` exige Administrador (ambos con `No tenés permiso para esta acción`); el resto de la matriz está pendiente y cualquier otro rol con rol asignado puede usar todo lo demás.
 - **Endpoints de negocio pendientes:** `usuarios` (alta, roles, cambiar-clave, restablecer), gastos y notificaciones. Los demás están en la sección 4.7.
 - **Cambio y recuperación de contraseña:** no hay columna `cambiar_clave` en la base, así que el campo es siempre `false` y no hay ruta para cambiar la clave. El 403 por cambio de clave pendiente (`Tenés que cambiar tu contraseña antes de continuar`) no se activa hasta que exista esa columna.
 - **Refresh de token.**

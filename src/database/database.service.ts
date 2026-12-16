@@ -26,6 +26,8 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       max: 5,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 10_000,
+      // Corta consultas de más de 10 s (pg lo envía como parámetro de arranque).
+      statement_timeout: 10_000,
     });
 
     this.pool.on("error", (error) => {

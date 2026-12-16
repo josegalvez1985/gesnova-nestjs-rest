@@ -103,6 +103,7 @@ describe("endpoints de negocio (HTTP, base simulada)", () => {
   });
   afterAll(() => app?.close());
   beforeEach(() => {
+    sesion.rol = "Administrador";
     llamadas = [];
     respuesta = () => ({ rows: [], rowCount: 0 });
   });
@@ -462,6 +463,68 @@ describe("endpoints de negocio (HTTP, base simulada)", () => {
       expect(insert.params).toContain("8");
     });
   }
+
+  for (const [ruta, cuerpo, texto] of [
+    [
+      "productos",
+      { descripcion: "D", stock: 1, precio: 1 },
+      "Ya existe un producto con ese código, intentá de nuevo",
+    ],
+    [
+      "equipos",
+      { nombre: "N", cliente_id: 1, categoria_id: 1 },
+      "Ya existe un equipo con ese código, intentá de nuevo",
+    ],
+  ] as const) {
+    it(`${ruta}: código duplicado (23505) da 409 pidiendo intentar de nuevo`, async () => {
+      respuesta = (sql) => {
+        if (sql.includes("gesnova.contadores")) return { rows: [{ ultimo: 8 }] };
+        if (sql.includes("FROM gesnova.clientes WHERE")) return { rows: [{}] };
+        if (sql.includes("FROM gesnova.categorias WHERE"))
+          return { rows: [{}] };
+        if (sql.startsWith(`INSERT INTO gesnova.${ruta}`))
+          throw Object.assign(new Error("dup"), { code: "23505" });
+        return { rows: [] };
+      };
+      const res = await http("POST", `/${ruta}`, cuerpo);
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ error: texto });
+    });
+  }
+
+  it('rol "Solo lectura": 403 en POST, PATCH y DELETE y 200 en GET', async () => {
+    sesion.rol = "Solo lectura";
+    for (const [m, p, c] of [
+      ["POST", "/clientes", { nombre: "N", contacto: "C", email: "a@b.com" }],
+      ["PATCH", "/clientes/1", { nombre: "N" }],
+      ["DELETE", "/clientes/1", undefined],
+      ["POST", "/ordenes", { cliente_id: 1, descripcion: "D" }],
+    ] as const) {
+      const res = await http(m, p, c);
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: "No tenés permiso para esta acción" });
+    }
+    expect(llamadas).toHaveLength(0);
+    expect((await http("GET", "/clientes")).status).toBe(200);
+  });
+
+  it("PATCH /empresa: un rol no Administrador recibe 403 y el Administrador pasa", async () => {
+    for (const rol of ["Técnico", "Solo lectura"]) {
+      sesion.rol = rol;
+      const res = await http("PATCH", "/empresa", { ruc: "123" });
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: "No tenés permiso para esta acción" });
+    }
+    expect(llamadas).toHaveLength(0);
+    sesion.rol = "Administrador";
+    respuesta = (sql) =>
+      sql.startsWith("UPDATE")
+        ? { rows: [{ id: 7 }], rowCount: 1 }
+        : { rows: [{ id: 7 }] };
+    expect((await http("PATCH", "/empresa", { ruc: "123" })).status).not.toBe(
+      403,
+    );
+  });
 
   it("órdenes: fecha prevista anterior a la apertura da 400", async () => {
     respuesta = (sql) => {

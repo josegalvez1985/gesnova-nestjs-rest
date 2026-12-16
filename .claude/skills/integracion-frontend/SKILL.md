@@ -35,7 +35,7 @@ Todas las rutas llevan el prefijo global `/api` (`src/app.setup.ts`, aplicado de
 - 401 de usuario suspendido (`"Tu cuenta está suspendida. Comunicate con el administrador de tu empresa."`):
   el frontend borra la sesión, vuelve al login y muestra el mensaje tal cual.
 - 403 (`"No tenés permiso para esta acción"`, o los mensajes de sin rol y cambio de clave pendiente):
-  el frontend muestra el mensaje y **no cierra sesión**. Hoy ninguna ruta responde 403.
+  el frontend muestra el mensaje y **no cierra sesión**. Responde 403 "Solo lectura" en toda escritura y cualquier rol no Administrador en `PATCH /empresa`.
 - 409 para duplicados (`"Ya existe una cuenta con ese correo"`), 400 para validación.
 - JSON malformado: 400 `"El JSON enviado no es válido"`. Ruta inexistente: 404 `"No se encontró el recurso"`.
   Error no controlado: 500 `"Ocurrió un error, intentá de nuevo"`.

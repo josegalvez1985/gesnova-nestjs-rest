@@ -16,12 +16,13 @@ Actualizado el 16/12/2026.
 - Sesiones: token aleatorio en `X-Gesnova-Token`; solo se guarda su SHA-256.
 - Frontend compatible: usa `/api` y `X-Gesnova-Token`.
 - Autorización: guards globales de sesión y de rol (`AuthGuard`, `RolesGuard`). Los endpoints de negocio
-  filtran por la empresa de la sesión; todavía ninguno usa `@Roles` (matriz de permisos pendiente).
+  filtran por la empresa de la sesión. El rol "Solo lectura" recibe 403 en toda escritura (POST/PATCH/PUT/DELETE)
+  y `PATCH /empresa` es solo para `Administrador`; el resto de la matriz de permisos sigue pendiente.
 - Endpoints de negocio (sin verificar contra una base real): catálogos, empresa, sucursales, clientes, proveedores,
   servicios, técnicos, productos, equipos, órdenes, mantenimientos, actividades, dashboard, calendario y reportes.
   Contrato en `docs/integracion-frontend.md` sección 4.7.
 - Producción: `https://gesnova-api.onrender.com/api` (Render). `api.gesnova.org` queda como dominio futuro.
-- Pendiente: aplicar `@Roles`, cambio y recuperación de contraseña, módulo `usuarios`, correo, gastos,
+- Pendiente: resto de la matriz de `@Roles`, cambio y recuperación de contraseña, módulo `usuarios`, correo, gastos,
   y notificaciones. Ver [Próximos pasos](#próximos-pasos).
 
 ## Requisitos
@@ -133,7 +134,9 @@ Un guard global (`AuthGuard`) exige `X-Gesnova-Token` en **todas** las rutas, sa
 `POST /api/auth/login` y `POST /api/auth/logout` (esta valida su propio token). Una ruta nueva queda
 protegida por defecto. `RolesGuard` (`src/auth/roles.guard.ts`) corre después de `AuthGuard`: responde 403
 si el usuario tiene cambio de clave pendiente o no tiene rol, y si la ruta lleva `@Roles(...)` y el rol
-no está permitido. Solo `GET /api/auth/yo` se abre a usuarios sin rol (`@AllowIncompleteUser()`).
+no está permitido. Un usuario con rol "Solo lectura" recibe 403 en cualquier método distinto de
+GET/HEAD/OPTIONS (las rutas `@Public` y `@AllowIncompleteUser` no se ven afectadas).
+Solo `GET /api/auth/yo` se abre a usuarios sin rol (`@AllowIncompleteUser()`).
 Decoradores en `src/common/decorators.ts`: `@Public()`, `@Roles(...)`, `@AllowIncompleteUser()`,
 `@UsuarioActual()` y `@EmpresaId()`. La empresa se lee con `@EmpresaId()`, nunca del cliente.
 
@@ -268,8 +271,8 @@ src/
 
 ## Próximos pasos
 
-1. Aplicar `@Roles(...)` y aislamiento por empresa a los endpoints de negocio. Es requisito
-   antes de publicarlos.
+1. Completar la matriz de `@Roles(...)` en los endpoints de negocio (hoy: "Solo lectura" sin escrituras y
+   `PATCH /empresa` solo Administrador). Es requisito antes de publicarlos.
 2. Implementar cambio de contraseña y recuperación.
 3. Crear módulos REST según las tablas reales de Gesnova.
 4. Configurar el dominio `api.gesnova.org` sobre el servicio de Render (hoy responde en `gesnova-api.onrender.com`).

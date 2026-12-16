@@ -119,6 +119,28 @@ describe("RolesGuard", () => {
     }
   });
 
+  it('"Solo lectura": GET/HEAD/OPTIONS pasan; POST/PATCH/PUT/DELETE dan 403', () => {
+    const lectura = user({ rol: "Solo lectura" });
+    const con = (method: string, u = lectura) =>
+      new RolesGuard(reflectorWith({})).canActivate(ctx({ usuario: u, method }));
+    for (const m of ["GET", "HEAD", "OPTIONS"]) expect(con(m)).toBe(true);
+    for (const m of ["POST", "PATCH", "PUT", "DELETE"]) {
+      expect(() => con(m)).toThrow(ForbiddenException);
+    }
+    expect(con("POST", user({ rol: "Técnico" }))).toBe(true);
+    // @Public y @AllowIncompleteUser no se ven afectados
+    expect(
+      new RolesGuard(reflectorWith({ [IS_PUBLIC_KEY]: true })).canActivate(
+        ctx({ usuario: lectura, method: "POST" }),
+      ),
+    ).toBe(true);
+    expect(
+      new RolesGuard(reflectorWith({ [ALLOW_INCOMPLETE_KEY]: true })).canActivate(
+        ctx({ usuario: lectura, method: "POST" }),
+      ),
+    ).toBe(true);
+  });
+
   it("sin @Roles cualquier rol asignado pasa", () => {
     expect(run({}, user({ rol: "Técnico" }))).toBe(true);
   });

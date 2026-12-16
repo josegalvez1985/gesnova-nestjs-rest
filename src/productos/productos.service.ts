@@ -31,7 +31,7 @@ export class ProductosService extends CrudService {
     fks: {},
     msgEliminar:
       "No se puede eliminar el producto porque está relacionado con otros datos.",
-    msgDuplicado: "Ya existe un producto con ese código",
+    msgDuplicado: "Ya existe un producto con ese código, intentá de nuevo",
   };
 
   constructor(db: DatabaseService) {

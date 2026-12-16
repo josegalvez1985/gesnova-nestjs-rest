@@ -43,7 +43,7 @@ export class EquiposService extends CrudService {
     },
     msgEliminar:
       "No se puede eliminar el equipo porque está relacionado con otros datos.",
-    msgDuplicado: "Ya existe un equipo con ese código",
+    msgDuplicado: "Ya existe un equipo con ese código, intentá de nuevo",
   };
 
   constructor(db: DatabaseService) {
