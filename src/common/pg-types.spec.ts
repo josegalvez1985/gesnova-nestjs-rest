@@ -7,6 +7,10 @@ describe("parseo de numéricos", () => {
     expect(types.getTypeParser(20)("42")).toBe(42);
     expect(types.getTypeParser(1700)("1234.50")).toBe(1234.5);
   });
+
+  it("DATE sale como string YYYY-MM-DD, sin pasar por Date", () => {
+    expect(types.getTypeParser(1082)("2026-12-01")).toBe("2026-12-01");
+  });
 });
 
 describe("registrarBitacora", () => {

@@ -1,6 +1,6 @@
 # Guía de integración: API de Gesnova (para React)
 
-Describe lo que el backend hace hoy (verificado el 16/12/2026). Lo que no figure acá todavía no existe.
+Describe lo que el backend hace hoy (auth verificada el 16/12/2026; los endpoints de negocio de la sección 4.7 están probados con una base simulada y falta verificarlos contra una base real). Lo que no figure acá todavía no existe.
 
 ## 1. URL base y configuración
 
@@ -242,6 +242,289 @@ En los tres casos: limpiar la sesión local y enviar al login mostrando el mensa
 - 401 `Sesión no iniciada` si falta el header.
 - Limpiá la sesión local siempre, aunque la llamada falle (por ejemplo, sin red).
 
+### 4.7 Endpoints de negocio (CRUD)
+
+Todos exigen `X-Gesnova-Token` y un usuario **con rol asignado** (si no: 403, ver sección 3). La empresa sale **siempre de la sesión**: nunca se envía `empresa_id` (si se manda, 400 `El campo "empresa_id" no está permitido`). Un `:id` de otra empresa responde 404 igual que uno inexistente. Hoy **cualquier rol** puede usarlos: la matriz de permisos está pendiente.
+
+#### Reglas comunes
+
+| Operación | Ruta | Éxito | Respuesta |
+| --- | --- | --- | --- |
+| Listar | `GET /recurso` | 200 | Array con todo lo de la empresa (sin paginar; el front busca y filtra) |
+| Detalle | `GET /recurso/:id` | 200 | Objeto |
+| Crear | `POST /recurso` | 201 | El objeto creado (misma forma que el detalle) |
+| Editar | `PATCH /recurso/:id` | 200 | El objeto completo actualizado. Parcial: solo lo enviado |
+| Eliminar | `DELETE /recurso/:id` | 204 | Sin cuerpo |
+
+- Ids y montos son **números JSON** (no strings). Fechas `DATE`: string `YYYY-MM-DD`. Marcas de tiempo (`creado_en`): ISO 8601 UTC. La PK sale siempre como `id`; las FK conservan su nombre (`cliente_id`) y vienen acompañadas del nombre legible (`cliente`).
+- Strings: se recortan espacios. Un opcional vacío (`""`) se guarda como `null`. Un obligatorio vacío da 400 `El campo "x" es obligatorio`.
+- Los campos de solo lectura (`id`, `creado_en`, `*_nombre`, `alerta`, `ordenes_activas`, `numero`, `fecha_cierre`, `estado_actual`, etc.) **no se aceptan**: 400 `El campo "x" no está permitido`.
+- Los selects (estado, tipo, prioridad…) se validan con tildes y mayúsculas exactas: 400 `El campo "estado" debe ser uno de: Activo, Inactivo`.
+- Montos/cantidades: número `>= 0` con hasta 2 decimales (`El campo "precio" debe ser un número mayor o igual a 0`).
+- Una FK del body (`cliente_id`, `tecnico_id`, …) que no existe **o es de otra empresa** da 400 con el mismo mensaje (ej. `El cliente indicado no existe`).
+- `:id` no numérico o `<= 0`: 400 `El id no es válido`. Id inexistente o de otra empresa: 404 `{ "error": "No se encontró el registro" }`.
+- `PATCH` con `{}`: 400 `No hay campos para actualizar`.
+- El borrado es físico. Si el registro está referenciado: 409 con el mensaje del módulo (se muestra tal cual).
+- "Hoy" (fechas por defecto, atrasadas, vencidos) se calcula con la zona horaria de la empresa.
+
+#### Catálogos (solo lectura)
+
+`GET /roles` y `GET /categorias` (200, ordenados por `id`). Sirven para llenar los selects (`categoria_id`).
+
+```json
+[ { "id": 1, "nombre": "Administrador" }, { "id": 2, "nombre": "Supervisor" } ]
+```
+
+Si el array viene incompleto, falta cargar los catálogos (`database/seeds.sql`, lo corre Jose).
+
+#### Empresa: `GET /empresa`, `PATCH /empresa`
+
+Sin `:id` (es la empresa de la sesión). No hay `POST` ni `DELETE`.
+
+| Campo | Tipo | Reglas |
+| --- | --- | --- |
+| `nombre_comercial` | string | No vacío, hasta 150 |
+| `razon_social` | string \| null | Hasta 150 |
+| `ruc` | string \| null | Hasta 30. Único en todo el sistema: duplicado → 409 `Ya existe una empresa con ese RUC` |
+| `telefono` | string \| null | Hasta 40 |
+| `email` | string \| null | Email válido, hasta 150 |
+| `direccion` | string \| null | Hasta 250 |
+| `moneda` | string | `PYG`, `USD`, `ARS` |
+| `zona_horaria` | string | `America/Asuncion`, `America/Argentina/Buenos_Aires`, `America/Sao_Paulo` |
+| `prefijo_ot` | string | 1 a 10 caracteres. Cambiarlo no renumera las órdenes existentes |
+| `dias_alerta` | entero | 0 a 9999 |
+
+Salida: `id`, `nombre_comercial`, `razon_social`, `ruc`, `telefono`, `email`, `direccion`, `moneda`, `zona_horaria`, `prefijo_ot`, `dias_alerta`, `creado_en`.
+
+#### Sucursales: `/sucursales`
+
+| Campo | Tipo | Obl. | Reglas |
+| --- | --- | --- | --- |
+| `nombre` | string | Sí | Hasta 150 |
+| `ciudad` | string | Sí | Hasta 100 |
+| `direccion` | string \| null | No | Hasta 250 |
+| `responsable_id` | entero \| null | No | Usuario de tu empresa; si no: 400 `El responsable indicado no existe` |
+| `empleados` | entero | No (0) | 0 a 999999 |
+| `estado` | string | No (`Activa`) | `Activa`, `En apertura`, `Cerrada` |
+
+Salida: `id`, `nombre`, `ciudad`, `direccion`, `responsable_id`, `responsable` (nombre o `null`), `empleados`, `estado`, `creado_en`. Orden: `id` descendente.
+
+```json
+// POST /api/sucursales
+{ "nombre": "Sucursal Este", "ciudad": "Ciudad del Este", "responsable_id": 7, "empleados": 11 }
+// 201
+{ "id": 2, "nombre": "Sucursal Este", "ciudad": "Ciudad del Este", "direccion": null, "responsable_id": 7, "responsable": "Diego Ruiz", "empleados": 11, "estado": "Activa", "creado_en": "2026-12-16T14:03:00.000Z" }
+```
+
+#### Clientes: `/clientes`
+
+| Campo | Tipo | Obl. | Reglas |
+| --- | --- | --- | --- |
+| `nombre` | string | Sí | Hasta 150 |
+| `contacto` | string | Sí | Hasta 150 |
+| `email` | string | Sí | Email válido, hasta 150 |
+| `telefono` | string \| null | No | Hasta 40 |
+| `ciudad` | string \| null | No | Hasta 100 |
+| `tipo` | string | No (`Empresa`) | `Empresa`, `Particular` |
+| `estado` | string | No (`Activo`) | `Activo`, `Inactivo` |
+| `fecha_alta` | fecha | No (hoy) | `YYYY-MM-DD` |
+
+Salida: `id`, `nombre`, `contacto`, `email`, `telefono`, `ciudad`, `tipo`, `estado`, `fecha_alta`, `creado_en`. Orden: `id` descendente. No hay unicidad de nombre ni email.
+`DELETE` con equipos u órdenes: 409 `No se puede eliminar el cliente porque tiene equipos u órdenes asociados. Pasalo a Inactivo.`
+
+```json
+// POST /api/clientes
+{ "nombre": "Hotel Andino", "contacto": "Martín Ruiz", "email": "hotelandino@mail.com", "ciudad": "Asunción" }
+// 201
+{ "id": 18, "nombre": "Hotel Andino", "contacto": "Martín Ruiz", "email": "hotelandino@mail.com", "telefono": null, "ciudad": "Asunción", "tipo": "Empresa", "estado": "Activo", "fecha_alta": "2026-12-16", "creado_en": "2026-12-16T14:03:00.000Z" }
+// 400
+{ "error": "El campo \"email\" no tiene un formato válido" }
+```
+
+#### Proveedores: `/proveedores`
+
+| Campo | Tipo | Obl. | Reglas |
+| --- | --- | --- | --- |
+| `nombre` | string | Sí | Hasta 150 |
+| `categoria_id` | entero | Sí | Existe en `/categorias` (es el rubro); si no: 400 `La categoría indicada no existe` |
+| `contacto` | string \| null | No | Hasta 150 |
+| `telefono` | string \| null | No | Hasta 40 |
+| `email` | string \| null | No | Email válido, hasta 150 |
+| `estado` | string | No (`Activo`) | `Activo`, `Inactivo` |
+
+Salida: `id`, `nombre`, `categoria_id`, `rubro` (nombre de la categoría), `contacto`, `telefono`, `email`, `estado`, `creado_en`. Orden: `id` descendente.
+
+#### Servicios: `/servicios`
+
+| Campo | Tipo | Obl. | Reglas |
+| --- | --- | --- | --- |
+| `nombre` | string | Sí | Hasta 150 |
+| `descripcion` | string \| null | No | Hasta 1000 |
+| `categoria_id` | entero | Sí | Existe en `/categorias`; si no: 400 `La categoría indicada no existe` |
+| `duracion` | string \| null | No | Hasta 30, texto libre (`2 h`) |
+| `precio` | número | Sí | `>= 0`, 2 decimales, hasta 9 999 999 999 999,99 |
+| `estado` | string | No (`Activo`) | `Activo`, `Inactivo` |
+
+Salida: `id`, `nombre`, `descripcion`, `categoria_id`, `categoria` (nombre), `duracion`, `precio`, `estado`, `creado_en`. Orden: `id` descendente.
+
+#### Técnicos: `/tecnicos`
+
+| Campo | Tipo | Obl. | Reglas |
+| --- | --- | --- | --- |
+| `nombre` | string | Sí | Hasta 150 |
+| `email` | string | Sí | Email válido, hasta 150 |
+| `categoria_id` | entero | Sí | Existe en `/categorias` (es la especialidad) |
+| `usuario_id` | entero \| null | No | Usuario de tu empresa (`El usuario indicado no existe`). Un usuario solo puede estar en un técnico: 409 `Ese usuario ya está vinculado a otro técnico` |
+| `rendimiento` | número | No (0) | 0 a 100, 2 decimales |
+| `estado` | string | No (`Disponible`) | `Disponible`, `En campo`, `Licencia` |
+
+Salida: `id`, `usuario_id`, `nombre`, `categoria_id`, `especialidad` (nombre de la categoría), `email`, `rendimiento`, `estado`, `ordenes_activas` (**solo lectura**: órdenes `Abierta`, `En progreso` y `En espera`). Orden: `id` descendente.
+`DELETE`: las órdenes y mantenimientos del técnico quedan "Sin asignar". Con actividades: 409 `No se puede eliminar el técnico porque tiene actividades asignadas. Pasalo a Licencia o reasigná las actividades.`
+
+#### Productos (inventario): `/productos`
+
+| Campo | Tipo | Obl. | Reglas |
+| --- | --- | --- | --- |
+| `codigo` | string | Sí | Hasta 30. Único por empresa: 409 `Ya existe un producto con ese código` |
+| `descripcion` | string | Sí | Hasta 250 (es el nombre) |
+| `categoria` | string | No (`Repuestos`) | `Repuestos`, `Insumos`, `Herramientas` (texto, no es `categoria_id`) |
+| `stock` | número | Sí | `>= 0`, 2 decimales, hasta 9 999 999 999,99 |
+| `minimo` | número | No (0) | `>= 0` |
+| `precio` | número | Sí | `>= 0` |
+
+Salida: `id`, `codigo`, `descripcion`, `categoria`, `stock`, `minimo`, `precio`, `alerta` (**solo lectura**: `Stock bajo` si `stock <= minimo`, si no `OK`). Orden: `id` descendente.
+
+```json
+// POST /api/productos
+{ "codigo": "PR-5030", "descripcion": "Termostato digital", "stock": 0, "minimo": 8, "precio": 210000 }
+// 201
+{ "id": 6, "codigo": "PR-5030", "descripcion": "Termostato digital", "categoria": "Repuestos", "stock": 0, "minimo": 8, "precio": 210000, "alerta": "Stock bajo" }
+```
+
+#### Equipos: `/equipos`
+
+| Campo | Tipo | Obl. | Reglas |
+| --- | --- | --- | --- |
+| `codigo` | string | Sí | Hasta 30. Único por empresa: 409 `Ya existe un equipo con ese código` |
+| `nombre` | string | Sí | Hasta 150 |
+| `cliente_id` | entero | Sí | Cliente de tu empresa: 400 `El cliente indicado no existe` |
+| `categoria_id` | entero | Sí | 400 `La categoría indicada no existe` |
+| `marca`, `modelo`, `serie` | string \| null | No | Hasta 80 |
+| `estado` | string | No (`Operativo`) | `Operativo`, `En mantenimiento`, `Fuera de servicio` |
+
+Salida: `id`, `codigo`, `nombre`, `cliente_id`, `cliente`, `categoria_id`, `categoria`, `marca`, `modelo`, `serie`, `estado`, `creado_en`. Orden: `id` descendente.
+`DELETE` **borra en cascada los mantenimientos del equipo**: avisá antes de confirmar.
+
+#### Órdenes de trabajo: `/ordenes`
+
+| Campo | Tipo | Obl. | Reglas |
+| --- | --- | --- | --- |
+| `cliente_id` | entero | Sí | Cliente de tu empresa: 400 `El cliente indicado no existe` |
+| `tecnico_id` | entero \| null | No | Técnico de tu empresa (400 `El técnico indicado no existe`); `null` = Sin asignar |
+| `descripcion` | string | Sí | Hasta 1000 |
+| `fecha_apertura` | fecha | No (hoy) | `YYYY-MM-DD` |
+| `fecha_prevista` | fecha \| null | No | Si hay ambas, `>= fecha_apertura`: 400 `La fecha prevista no puede ser anterior a la apertura` |
+| `prioridad` | string | No (`Media`) | `Baja`, `Media`, `Alta`, `Urgente` |
+| `estado` | string | No (`Abierta`) | `Abierta`, `En progreso`, `En espera`, `Completada`, `Cancelada` |
+| `monto` | número | No (0) | `>= 0`, 2 decimales |
+
+`numero` lo genera el servidor (`prefijo_ot` + correlativo por empresa, ej. `OT-2475`): no se envía en `POST` ni `PATCH` (400 `El campo "numero" no está permitido`). `fecha_cierre` es solo lectura: se completa al pasar a `Completada` (con la fecha de hoy de la empresa) y vuelve a `null` con cualquier otro estado. No se validan transiciones de estado.
+
+Salida: `id`, `numero`, `cliente_id`, `cliente`, `tecnico_id`, `tecnico` (`"Sin asignar"` si no hay; usá `tecnico_id` para saber si hay), `descripcion`, `fecha_apertura`, `fecha_prevista`, `fecha_cierre`, `prioridad`, `estado`, `monto`. Orden: `fecha_apertura` descendente, luego `id` descendente.
+
+```json
+// POST /api/ordenes
+{ "cliente_id": 5, "tecnico_id": 3, "descripcion": "Cambio de compresor cámara 2", "fecha_prevista": "2026-12-22", "prioridad": "Alta", "monto": 780000 }
+// 201
+{ "id": 25, "numero": "OT-2474", "cliente_id": 5, "cliente": "Frigorífico La Pampa", "tecnico_id": 3, "tecnico": "Diego Ruiz", "descripcion": "Cambio de compresor cámara 2", "fecha_apertura": "2026-12-16", "fecha_prevista": "2026-12-22", "fecha_cierre": null, "prioridad": "Alta", "estado": "Abierta", "monto": 780000 }
+// PATCH /api/ordenes/25
+{ "estado": "Completada" }
+// 200 -> "fecha_cierre": "2026-12-16"
+```
+
+#### Mantenimientos: `/mantenimientos`
+
+| Campo | Tipo | Obl. | Reglas |
+| --- | --- | --- | --- |
+| `equipo_id` | entero | Sí | Equipo de tu empresa: 400 `El equipo indicado no existe` |
+| `tecnico_id` | entero \| null | No | Técnico de tu empresa |
+| `frecuencia` | string | No (`Mensual`) | `Mensual`, `Trimestral`, `Semestral`, `Anual` |
+| `fecha_proximo` | fecha | Sí | `YYYY-MM-DD` |
+| `fecha_ultimo` | fecha \| null | No | `YYYY-MM-DD` |
+| `estado` | string | No (`Programado`) | `Programado`, `Vencido`, `Realizado` |
+
+No se acepta `cliente`: sale del equipo. Salida: `id`, `equipo_id`, `equipo` (`"<nombre> · <código>"`), `cliente_id`, `cliente`, `tecnico_id`, `tecnico` (`null` si no hay), `frecuencia`, `fecha_proximo`, `fecha_ultimo`, `estado`, `estado_actual`. Orden: `fecha_proximo` ascendente.
+`estado_actual` es `Vencido` si `estado = 'Programado'` y `fecha_proximo` es anterior a hoy (zona de la empresa); si no, igual a `estado`. **Mostrá y filtrá por `estado_actual`.** Marcar `Realizado` no reprograma nada (pendiente).
+
+#### Actividades: `/actividades`
+
+| Campo | Tipo | Obl. | Reglas |
+| --- | --- | --- | --- |
+| `titulo` | string | Sí | Hasta 200 |
+| `tecnico_id` | entero | Sí | Técnico de tu empresa (es el responsable): 400 `El técnico indicado no existe` |
+| `tipo` | string | No (`Visita`) | `Visita`, `Llamada`, `Administrativo`, `Reunión` |
+| `fecha` | fecha | Sí | `YYYY-MM-DD` |
+| `estado` | string | No (`Pendiente`) | `Pendiente`, `En curso`, `Completada` |
+
+Salida: `id`, `titulo`, `tipo`, `tecnico_id`, `responsable` (nombre del técnico), `fecha`, `estado`, `creado_en`. Orden: `fecha` descendente, luego `id` descendente.
+
+#### Lecturas agregadas (solo `GET`)
+
+**`GET /dashboard?periodo=30d`**: `periodo` = `7d`, `30d` (defecto), `90d`, `1y`; otro valor: 400. Acota solo `servicios_realizados` e `ingresos_periodo` (órdenes `Completada` por `fecha_cierre`, últimos N días contando hoy).
+
+```json
+{
+  "kpis": { "total_clientes": 18, "ot_pendientes": 9, "ot_atrasadas": 3, "mantenimientos_programados": 7, "servicios_realizados": 21, "ingresos_periodo": 14200000 },
+  "variacion": { "servicios_realizados": 12.5, "ingresos_periodo": 10.1, "total_clientes": 8.2 },
+  "mensual": [ { "mes": "2026-06-01", "servicios": 14, "ingresos": 8600000, "gastos": 0 } ],
+  "ordenes_por_estado": [ { "estado": "Abierta", "total": 4 } ],
+  "ultimas_ordenes": [ { "id": 24, "numero": "OT-2473", "cliente": "Café Aurora", "descripcion": "Reemplazo de disyuntor", "tecnico": "Diego Ruiz", "prioridad": "Media", "estado": "Abierta" } ],
+  "proximos_mantenimientos": [ { "id": 1, "equipo": "Split 18.000 BTU · EQ-100", "cliente": "Hotel Andino", "fecha_proximo": "2026-12-20", "estado_actual": "Programado" } ],
+  "rendimiento_tecnicos": [ { "id": 3, "nombre": "Diego Ruiz", "rendimiento": 97 } ],
+  "actividad_reciente": [ { "quien": "Sofía Fernández", "que": "completó la orden OT-2471", "tono": "success", "creado_en": "2026-12-16T13:51:00.000Z" } ],
+  "tareas": { "total": 16, "completadas": 4, "pendientes": [ { "id": 3, "titulo": "Visita técnica", "fecha": "2026-12-20" } ] }
+}
+```
+
+- `ot_atrasadas`: pendientes (`Abierta`, `En progreso`, `En espera`) con `fecha_prevista` anterior a hoy en la zona de la empresa. `mantenimientos_programados` cuenta `estado = 'Programado'` (incluye los ya vencidos por fecha).
+- `variacion`: % contra el período anterior de igual largo, con un decimal; `null` si no hay base. `total_clientes`: crecimiento del total de clientes respecto del inicio del período.
+- `mensual`: **siempre 7 meses** (el actual incluido), `mes` ascendente, `mes` = primer día del mes, con ceros donde no hay datos. `gastos` es 0 (no hay carga de gastos).
+- `ordenes_por_estado`: siempre los 5 estados, con `total` 0 si no hay. `ultimas_ordenes`: 6; `proximos_mantenimientos`: 5 (excluye `Realizado`); `rendimiento_tecnicos`: 6 por `rendimiento` descendente; `actividad_reciente`: 5 (`quien` = `"Sistema"` si no hay usuario); `tareas.pendientes`: las 4 actividades no completadas más próximas.
+
+**`GET /calendario?desde=YYYY-MM-DD&hasta=YYYY-MM-DD`**: ambos obligatorios, `desde <= hasta`, rango máximo de 62 días (400 si no). Orden: `fecha` ascendente.
+
+```json
+[ { "fecha": "2026-12-20", "titulo": "Split 18.000 BTU · EQ-100", "tipo": "Mantenimiento" },
+  { "fecha": "2026-12-20", "titulo": "Visita técnica", "tipo": "Actividad" },
+  { "fecha": "2026-12-22", "titulo": "OT-2474 · Frigorífico La Pampa", "tipo": "Orden" } ]
+```
+
+`tipo`: `Mantenimiento`, `Actividad`, `Orden`. Las órdenes `Completada`/`Cancelada` o sin `fecha_prevista` no aparecen; mantenimientos y actividades sí, con cualquier estado.
+
+**`GET /reportes?meses=12`**: `meses` entero de 1 a 24 (defecto 12); acota solo `ingresos_gastos`.
+
+```json
+{
+  "kpis": { "ordenes_totales": 24, "completadas": 6, "tasa_completitud": 25, "facturado": 3450000, "ticket_promedio": 575000 },
+  "ingresos_gastos": [ { "mes": "2026-12-01", "servicios": 6, "ingresos": 3450000, "gastos": 0 } ],
+  "ordenes_por_estado": [ { "estado": "Completada", "total": 6 } ],
+  "carga_por_tecnico": [ { "id": 3, "nombre": "Diego Ruiz", "ordenes_activas": 5, "rendimiento": 97 } ],
+  "servicios_activos": [ { "id": 1, "nombre": "Mantenimiento preventivo A/A", "precio": 180000 } ]
+}
+```
+
+`ingresos_gastos` trae siempre `meses` filas (ascendente, con ceros). `servicios_activos` va ordenado por nombre.
+
+Errores de todos estos endpoints (mismo formato `{ "error": "..." }`):
+
+| Status | Cuándo |
+| --- | --- |
+| 400 | Campo faltante, tipo o valor inválido, campo no permitido, FK inexistente o de otra empresa, id inválido, fechas incoherentes |
+| 401 | Sin sesión, vencida o usuario suspendido |
+| 403 | Usuario sin rol asignado o con cambio de clave pendiente |
+| 404 | `:id` inexistente o de otra empresa: `No se encontró el registro` |
+| 409 | Código/RUC/vínculo duplicado o borrado de un registro referenciado |
+
 ## 5. Tipos TypeScript
 
 ```ts
@@ -416,8 +699,8 @@ async function logout() {
 
 ## 9. Lo que todavía no existe
 
-- **Restricción por rol:** el perfil trae `rol` (el registro crea `"Administrador"`), pero ninguna ruta usa `@Roles`. Hoy ningún endpoint responde 403 por rol.
-- **Endpoints de negocio** (clientes, ventas, etc.): solo existen los de esta guía. Se implementan por módulos, según la guía de CRUDs del repo del front (`docs/guia-backend-cruds.md` en ese repo). Próximos previstos: `GET /roles`, `GET /categorias` y `GET /empresa` / `PATCH /empresa`.
+- **Restricción por rol:** el perfil trae `rol`, pero ningún endpoint usa `@Roles` (matriz de permisos pendiente). Hoy cualquier usuario con rol puede usar todo, incluido `PATCH /empresa`; el 403 solo aparece por usuario sin rol.
+- **Endpoints de negocio pendientes:** `usuarios` (alta, roles, cambiar-clave, restablecer), gastos y notificaciones. Los demás están en la sección 4.7.
 - **Cambio y recuperación de contraseña:** no hay columna `cambiar_clave` en la base, así que el campo es siempre `false` y no hay ruta para cambiar la clave. El 403 por cambio de clave pendiente (`Tenés que cambiar tu contraseña antes de continuar`) no se activa hasta que exista esa columna.
 - **Refresh de token.**
 - **Alta de usuarios adicionales, edición de perfil y suspensión** desde la API.

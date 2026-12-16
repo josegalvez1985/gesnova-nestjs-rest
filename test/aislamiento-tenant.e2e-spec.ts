@@ -27,17 +27,78 @@ type Recurso = {
   fks?: Record<string, { ruta: string; crear: Record<string, unknown> }>;
 };
 
-// Sin módulos CRUD todavía: agregar uno por recurso, p. ej.
-// { nombre: "clientes", ruta: "/clientes",
-//   crear: () => ({ nombre: "Cliente A", contacto: "X", email: "a@x.com" }),
-//   editar: { nombre: "Cambiado" } }
-const RECURSOS: Recurso[] = [];
+// Pendientes de agregar: tecnicos, mantenimientos y actividades (requieren categoria_id/padres sembrados).
+const cli = {
+  ruta: "/clientes",
+  crear: { nombre: "Cliente fk", contacto: "X", email: "fk@x.com" },
+};
+const cat = { ruta: "/categorias", crear: {} };
+const RECURSOS: Recurso[] = [
+  {
+    nombre: "clientes",
+    ruta: "/clientes",
+    crear: () => ({ nombre: "Cliente A", contacto: "X", email: "a@x.com" }),
+    editar: { nombre: "Cambiado" },
+  },
+  {
+    nombre: "sucursales",
+    ruta: "/sucursales",
+    crear: () => ({ nombre: "Suc A", ciudad: "Asunción" }),
+    editar: { nombre: "Cambiada" },
+  },
+  {
+    nombre: "servicios",
+    ruta: "/servicios",
+    crear: () => ({ nombre: "Serv A", categoria_id: 1, precio: 100 }),
+    editar: { nombre: "Cambiado" },
+  },
+  {
+    nombre: "proveedores",
+    ruta: "/proveedores",
+    crear: () => ({ nombre: "Prov A", categoria_id: 1 }),
+    editar: { nombre: "Cambiado" },
+  },
+  {
+    nombre: "productos",
+    ruta: "/productos",
+    crear: () => ({
+      codigo: "PA-" + sufijoGlobal,
+      descripcion: "Prod A",
+      stock: 1,
+      precio: 1,
+    }),
+    editar: { descripcion: "Cambiado" },
+  },
+  {
+    nombre: "equipos",
+    ruta: "/equipos",
+    crear: (p) => ({
+      codigo: "EA-" + sufijoGlobal,
+      nombre: "Equipo A",
+      cliente_id: p.cliente_id,
+      categoria_id: 1,
+    }),
+    editar: { nombre: "Cambiado" },
+    fks: { cliente_id: cli },
+  },
+  {
+    nombre: "ordenes",
+    ruta: "/ordenes",
+    crear: (p) => ({ cliente_id: p.cliente_id, descripcion: "Orden A" }),
+    editar: { descripcion: "Cambiada" },
+    fks: { cliente_id: cli },
+  },
+];
+void cat;
 
+const sufijoGlobal = Date.now().toString(36);
 const URL_PRUEBAS = process.env.TEST_DATABASE_URL;
 
 const hostDe = (url?: string): string | null => {
   try {
-    return url ? new URL(url).hostname.replace(/^\[|\]$/g, "").toLowerCase() : null;
+    return url
+      ? new URL(url).hostname.replace(/^\[|\]$/g, "").toLowerCase()
+      : null;
   } catch {
     return null;
   }
@@ -61,7 +122,10 @@ const decidir = (): { habilitado: boolean; motivo?: string } => {
   }
   const host = hostDe(URL_PRUEBAS);
   if (!host) {
-    return { habilitado: false, motivo: "TEST_DATABASE_URL no es una URL válida" };
+    return {
+      habilitado: false,
+      motivo: "TEST_DATABASE_URL no es una URL válida",
+    };
   }
   const local = ["localhost", "127.0.0.1", "::1"].includes(host);
   if (!local && process.env.E2E_PERMITIR_REMOTO !== "1") {
@@ -164,64 +228,72 @@ describeDb("Aislamiento multi-tenant", () => {
     expect(Object.keys(res.body)).toEqual(["error"]);
   });
 
-  for (const r of RECURSOS) describe(r.nombre, () => {
-    let idA: number;
+  for (const r of RECURSOS)
+    describe(r.nombre, () => {
+      let idA: number;
 
-    beforeAll(async () => {
-      const padres: Record<string, number> = {};
-      for (const [campo, fk] of Object.entries(r.fks ?? {})) {
-        const padre = await http("POST", fk.ruta, tokenA, fk.crear);
-        expect(padre.status).toBe(201);
-        padres[campo] = padre.body.id;
-      }
-      const creado = await http("POST", r.ruta, tokenA, r.crear(padres));
-      expect(creado.status).toBe(201);
-      idA = creado.body.id;
-    });
-
-    it("B no ve el registro de A en el listado", async () => {
-      const res = await http("GET", r.ruta, tokenB);
-      expect(res.status).toBe(200);
-      expect(res.body.map((x: { id: number }) => x.id)).not.toContain(idA);
-    });
-
-    it("B recibe 404 en GET, PATCH y DELETE del id de A", async () => {
-      expect((await http("GET", `${r.ruta}/${idA}`, tokenB)).status).toBe(404);
-      expect(
-        (await http("PATCH", `${r.ruta}/${idA}`, tokenB, r.editar)).status,
-      ).toBe(404);
-      expect((await http("DELETE", `${r.ruta}/${idA}`, tokenB)).status).toBe(
-        404,
-      );
-    });
-
-    it("el registro de A sigue existiendo y sin cambios", async () => {
-      const res = await http("GET", `${r.ruta}/${idA}`, tokenA);
-      expect(res.status).toBe(200);
-      for (const [campo, valor] of Object.entries(r.editar)) {
-        expect(res.body[campo]).not.toEqual(valor);
-      }
-    });
-
-    it("POST con empresa_id en el cuerpo responde 400", async () => {
-      const res = await http("POST", r.ruta, tokenB, {
-        ...r.crear({}),
-        empresa_id: 1,
-      });
-      expect(res.status).toBe(400);
-      expect(res.body).toEqual({
-        error: 'El campo "empresa_id" no está permitido',
-      });
-    });
-
-    it("POST con una FK de la empresa A desde B responde 400", async () => {
-      for (const campo of Object.keys(r.fks ?? {})) {
+      beforeAll(async () => {
         const padres: Record<string, number> = {};
-        const padreA = await http("POST", r.fks![campo].ruta, tokenA, r.fks![campo].crear);
-        padres[campo] = padreA.body.id;
-        const res = await http("POST", r.ruta, tokenB, r.crear(padres));
+        for (const [campo, fk] of Object.entries(r.fks ?? {})) {
+          const padre = await http("POST", fk.ruta, tokenA, fk.crear);
+          expect(padre.status).toBe(201);
+          padres[campo] = padre.body.id;
+        }
+        const creado = await http("POST", r.ruta, tokenA, r.crear(padres));
+        expect(creado.status).toBe(201);
+        idA = creado.body.id;
+      });
+
+      it("B no ve el registro de A en el listado", async () => {
+        const res = await http("GET", r.ruta, tokenB);
+        expect(res.status).toBe(200);
+        expect(res.body.map((x: { id: number }) => x.id)).not.toContain(idA);
+      });
+
+      it("B recibe 404 en GET, PATCH y DELETE del id de A", async () => {
+        expect((await http("GET", `${r.ruta}/${idA}`, tokenB)).status).toBe(
+          404,
+        );
+        expect(
+          (await http("PATCH", `${r.ruta}/${idA}`, tokenB, r.editar)).status,
+        ).toBe(404);
+        expect((await http("DELETE", `${r.ruta}/${idA}`, tokenB)).status).toBe(
+          404,
+        );
+      });
+
+      it("el registro de A sigue existiendo y sin cambios", async () => {
+        const res = await http("GET", `${r.ruta}/${idA}`, tokenA);
+        expect(res.status).toBe(200);
+        for (const [campo, valor] of Object.entries(r.editar)) {
+          expect(res.body[campo]).not.toEqual(valor);
+        }
+      });
+
+      it("POST con empresa_id en el cuerpo responde 400", async () => {
+        const res = await http("POST", r.ruta, tokenB, {
+          ...r.crear({}),
+          empresa_id: 1,
+        });
         expect(res.status).toBe(400);
-      }
+        expect(res.body).toEqual({
+          error: 'El campo "empresa_id" no está permitido',
+        });
+      });
+
+      it("POST con una FK de la empresa A desde B responde 400", async () => {
+        for (const campo of Object.keys(r.fks ?? {})) {
+          const padres: Record<string, number> = {};
+          const padreA = await http(
+            "POST",
+            r.fks![campo].ruta,
+            tokenA,
+            r.fks![campo].crear,
+          );
+          padres[campo] = padreA.body.id;
+          const res = await http("POST", r.ruta, tokenB, r.crear(padres));
+          expect(res.status).toBe(400);
+        }
+      });
     });
-  });
 });

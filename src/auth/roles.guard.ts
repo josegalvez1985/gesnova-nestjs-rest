@@ -21,6 +21,10 @@ export const FORBIDDEN_MESSAGE = "No tenés permiso para esta acción";
 /**
  * Guard global de estado y roles (sección 1.9). Corre después de AuthGuard.
  * Orden: cambio de clave pendiente -> sin rol -> permiso del rol (@Roles).
+ *
+ * TODO(pendiente 1): matriz de permisos por rol sin definir. Hasta entonces los endpoints de
+ * negocio (clientes, órdenes, empresa, etc.) no usan @Roles: cualquier usuario autenticado de la
+ * empresa con rol asignado puede leer y escribir. Al decidirla, aplicar @Roles por controlador.
  */
 @Injectable()
 export class RolesGuard implements CanActivate {

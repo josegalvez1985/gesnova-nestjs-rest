@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   createParamDecorator,
   ExecutionContext,
   SetMetadata,
@@ -32,4 +33,33 @@ export const UsuarioActual = createParamDecorator(
 export const EmpresaId = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): number =>
     ctx.switchToHttp().getRequest().usuario.empresa_id,
+);
+
+/** Empresa y usuario de la sesión, para las escrituras y la bitácora. */
+export type ContextoSesion = { empresaId: number; usuarioId: number };
+
+export const Contexto = createParamDecorator(
+  (_data: unknown, ctx: ExecutionContext): ContextoSesion => {
+    const usuario = ctx.switchToHttp().getRequest().usuario;
+    return { empresaId: usuario.empresa_id, usuarioId: usuario.usuario_id };
+  },
+);
+
+/**
+ * `:id` de la ruta como entero positivo; si no lo es, 400 `El id no es válido`.
+ * Lee `request.params.id` directo (no es un @Param) para que el ValidationPipe
+ * global no lo convierta antes con `+value`.
+ */
+export const IdParam = createParamDecorator(
+  (_data: unknown, ctx: ExecutionContext): number => {
+    const raw = ctx.switchToHttp().getRequest().params?.id;
+    const id =
+      typeof raw === "string" && /^[1-9]\d{0,15}$/.test(raw)
+        ? Number(raw)
+        : NaN;
+    if (!Number.isSafeInteger(id)) {
+      throw new BadRequestException({ error: "El id no es válido" });
+    }
+    return id;
+  },
 );

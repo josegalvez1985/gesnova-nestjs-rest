@@ -15,11 +15,14 @@ Actualizado el 16/12/2026.
 - Contraseñas: bcrypt con 12 rondas.
 - Sesiones: token aleatorio en `X-Gesnova-Token`; solo se guarda su SHA-256.
 - Frontend compatible: usa `/api` y `X-Gesnova-Token`.
-- Autorización: guards globales de sesión y de rol (`AuthGuard`, `RolesGuard`). Todavía
-  ninguna ruta usa `@Roles`, y falta el aislamiento por empresa en los endpoints de negocio.
+- Autorización: guards globales de sesión y de rol (`AuthGuard`, `RolesGuard`). Los endpoints de negocio
+  filtran por la empresa de la sesión; todavía ninguno usa `@Roles` (matriz de permisos pendiente).
+- Endpoints de negocio (sin verificar contra una base real): catálogos, empresa, sucursales, clientes, proveedores,
+  servicios, técnicos, productos, equipos, órdenes, mantenimientos, actividades, dashboard, calendario y reportes.
+  Contrato en `docs/integracion-frontend.md` sección 4.7.
 - Producción: `https://gesnova-api.onrender.com/api` (Render). `api.gesnova.org` queda como dominio futuro.
-- Pendiente: aplicar `@Roles` y aislamiento por empresa a los endpoints de negocio, cambio de contraseña,
-  recuperación, módulos CRUD de negocio y `eslint.config.js`. Ver [Próximos pasos](#próximos-pasos).
+- Pendiente: aplicar `@Roles`, cambio y recuperación de contraseña, módulo `usuarios`, correo, gastos,
+  notificaciones y `eslint.config.js`. Ver [Próximos pasos](#próximos-pasos).
 
 ## Requisitos
 
