@@ -40,7 +40,7 @@ Ejemplo de formato:
 ```env
 PORT=3000
 NODE_ENV=development
-DATABASE_URL=postgresql://usuario:contraseña@host/base?sslmode=require
+DATABASE_URL=postgresql://usuario:contraseña@host/base?sslmode=verify-full
 CORS_ORIGINS=http://localhost:5173,http://localhost:8080
 ```
 

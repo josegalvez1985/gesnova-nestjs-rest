@@ -13,7 +13,11 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private readonly pool: Pool;
 
   constructor(private readonly configService: ConfigService) {
-    const connectionString = this.configService.get<string>("DATABASE_URL");
+    // pg ya trata require/prefer/verify-ca como verify-full (valida el certificado);
+    // se explicita para evitar el aviso de deprecación y el cambio de semántica en pg v9.
+    const connectionString = this.configService
+      .get<string>("DATABASE_URL")
+      ?.replace(/sslmode=(require|prefer|verify-ca)\b/, "sslmode=verify-full");
 
     this.pool = new Pool({
       connectionString,
@@ -21,9 +25,6 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       max: 5,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 10_000,
-      ssl: connectionString?.includes("sslmode=require")
-        ? { rejectUnauthorized: false }
-        : undefined,
     });
 
     this.pool.on("error", (error) => {
