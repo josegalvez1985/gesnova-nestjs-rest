@@ -5,6 +5,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  Patch,
   Post,
 } from "@nestjs/common";
 import {
@@ -13,7 +14,7 @@ import {
   UsuarioActual,
 } from "../common/decorators";
 import { AuthService, SessionUser } from "./auth.service";
-import { LoginDto, RegisterDto } from "./dto/auth.dto";
+import { CambiarClaveDto, LoginDto, RegisterDto } from "./dto/auth.dto";
 
 @Controller("auth")
 export class AuthController {
@@ -38,6 +39,17 @@ export class AuthController {
   @Get("yo")
   profile(@UsuarioActual() usuario: SessionUser) {
     return this.authService.profileFromSession(usuario);
+  }
+
+  // Cualquier rol (incluido "Solo lectura") y usuarios sin rol pueden cambiar su clave.
+  @AllowIncompleteUser()
+  @Patch("clave")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  cambiarClave(
+    @UsuarioActual() usuario: SessionUser,
+    @Body() dto: CambiarClaveDto,
+  ) {
+    return this.authService.cambiarClave(usuario, dto);
   }
 
   // Pública a propósito: valida su propio token y mantiene el 204 con token

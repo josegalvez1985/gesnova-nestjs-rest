@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   InternalServerErrorException,
@@ -8,12 +9,18 @@ import {
 import * as bcrypt from "bcryptjs";
 import { createHash, randomBytes } from "crypto";
 import { PoolClient } from "pg";
+import { registrarBitacora } from "../common/bitacora";
+import { transaccion } from "../common/db";
 import { DatabaseService } from "../database/database.service";
-import { LoginDto, RegisterDto } from "./dto/auth.dto";
+import { CambiarClaveDto, LoginDto, RegisterDto } from "./dto/auth.dto";
 
 const TOKEN_FORMAT = /^[0-9a-f]{64}$/;
 const SUSPENDED_MESSAGE =
   "Tu cuenta está suspendida. Comunicate con el administrador de tu empresa.";
+
+const BLOCKED_MESSAGE =
+  "Ingreso bloqueado por 5 intentos fallidos. Probá de nuevo en 15 minutos.";
+const MAX_ATTEMPTS = 5;
 
 type UserRow = {
   usuario_id: string | number;
@@ -30,6 +37,7 @@ type UserRow = {
 };
 
 export type SessionUser = {
+  sesion_id: number;
   usuario_id: number;
   empresa_id: number;
   rol: string | null;
@@ -202,8 +210,7 @@ export class AuthService {
         new Date(row.bloqueado_hasta).getTime() > Date.now()
       ) {
         throw new UnauthorizedException({
-          error:
-            "Ingreso bloqueado por 5 intentos fallidos. Probá de nuevo en 15 minutos.",
+          error: BLOCKED_MESSAGE,
         });
       }
 
@@ -213,7 +220,7 @@ export class AuthService {
       );
       if (!valid) {
         const attempts = Number(row.intentos_fallidos) + 1;
-        if (attempts >= 5) {
+        if (attempts >= MAX_ATTEMPTS) {
           await client.query(
             `UPDATE gesnova.usuarios
                 SET intentos_fallidos = 0,
@@ -304,7 +311,7 @@ export class AuthService {
     const client = await this.databaseService.getClient();
     try {
       const result = await client.query(
-        `SELECT u.usuario_id, u.nombre, u.username, u.email, u.estado,
+        `SELECT s.sesion_id, u.usuario_id, u.nombre, u.username, u.email, u.estado,
                 u.rol_id, r.nombre AS rol,
                 e.empresa_id, e.nombre_comercial AS empresa
            FROM gesnova.sesiones s
@@ -315,7 +322,10 @@ export class AuthService {
         [this.hashToken(token)],
       );
       const row = result.rows[0] as
-        | (UserRow & { rol_id: string | number | null })
+        | (UserRow & {
+            rol_id: string | number | null;
+            sesion_id: string | number;
+          })
         | undefined;
       if (!row) {
         throw new UnauthorizedException({ error: "Sesión vencida" });
@@ -328,6 +338,7 @@ export class AuthService {
         throw new UnauthorizedException({ error: SUSPENDED_MESSAGE });
       }
       return {
+        sesion_id: Number(row.sesion_id),
         usuario_id: Number(row.usuario_id),
         empresa_id: Number(row.empresa_id),
         rol: row.rol ?? null,
@@ -356,6 +367,86 @@ export class AuthService {
       empresa: user.empresa,
       cambiar_clave: user.cambiar_clave,
     };
+  }
+
+  /**
+   * Cambia la clave del propio usuario y cierra sus OTRAS sesiones. Una clave
+   * actual incorrecta cuenta para el bloqueo del login, pero siempre responde
+   * 400 (el front cierra la sesión ante un 401).
+   */
+  async cambiarClave(user: SessionUser, dto: CambiarClaveDto): Promise<void> {
+    const mismaClave = () =>
+      new BadRequestException({
+        error: "La nueva clave debe ser distinta de la actual",
+      });
+    const incorrecta = () =>
+      new BadRequestException({ error: "La clave actual no es correcta" });
+    const nuevoHash = await bcrypt.hash(dto.clave_nueva, 12);
+
+    const fallo = await transaccion(this.databaseService, async (c) => {
+      const r = await c.query(
+        `SELECT password_hash, intentos_fallidos, bloqueado_hasta
+           FROM gesnova.usuarios
+          WHERE usuario_id = $1 AND empresa_id = $2
+          FOR UPDATE`,
+        [user.usuario_id, user.empresa_id],
+      );
+      const row = r.rows[0] as
+        | Pick<UserRow, "password_hash" | "intentos_fallidos" | "bloqueado_hasta">
+        | undefined;
+      if (!row) throw incorrecta();
+      if (
+        row.bloqueado_hasta &&
+        new Date(row.bloqueado_hasta).getTime() > Date.now()
+      ) {
+        throw new BadRequestException({ error: BLOCKED_MESSAGE });
+      }
+
+      const hash = row.password_hash || this.dummyHash;
+      if (!(await bcrypt.compare(dto.clave_actual, hash))) {
+        const attempts = Number(row.intentos_fallidos) + 1;
+        if (attempts >= MAX_ATTEMPTS) {
+          await c.query(
+            `UPDATE gesnova.usuarios
+                SET intentos_fallidos = 0,
+                    bloqueado_hasta = NOW() + INTERVAL '15 minutes'
+              WHERE usuario_id = $1`,
+            [user.usuario_id],
+          );
+        } else {
+          await c.query(
+            "UPDATE gesnova.usuarios SET intentos_fallidos = $1 WHERE usuario_id = $2",
+            [attempts, user.usuario_id],
+          );
+        }
+        return true; // se confirma el contador y luego se responde 400
+      }
+      if (
+        dto.clave_actual === dto.clave_nueva ||
+        (await bcrypt.compare(dto.clave_nueva, hash))
+      ) {
+        throw mismaClave();
+      }
+
+      await c.query(
+        `UPDATE gesnova.usuarios
+            SET password_hash = $1, intentos_fallidos = 0, bloqueado_hasta = NULL
+          WHERE usuario_id = $2`,
+        [nuevoHash, user.usuario_id],
+      );
+      await c.query(
+        "DELETE FROM gesnova.sesiones WHERE usuario_id = $1 AND sesion_id <> $2",
+        [user.usuario_id, user.sesion_id],
+      );
+      await registrarBitacora(c, {
+        empresaId: user.empresa_id,
+        usuarioId: user.usuario_id,
+        descripcion: "Clave cambiada",
+        tono: "primary",
+      });
+      return false;
+    });
+    if (fallo) throw incorrecta();
   }
 
   async logout(token?: string): Promise<void> {

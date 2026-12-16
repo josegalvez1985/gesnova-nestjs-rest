@@ -12,6 +12,7 @@ import { AuthService, SessionUser } from "./auth.service";
 import { RolesGuard } from "./roles.guard";
 
 const user = (over: Partial<SessionUser> = {}): SessionUser => ({
+  sesion_id: 10,
   usuario_id: 1,
   empresa_id: 7,
   rol: "Administrador",

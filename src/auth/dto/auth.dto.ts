@@ -14,7 +14,7 @@ import {
 const trimString = ({ value }: { value: unknown }) =>
   typeof value === "string" ? value.trim() : value;
 
-const PASSWORD_MESSAGE =
+export const PASSWORD_MESSAGE =
   "La contraseña debe tener entre 8 y 100 caracteres, con letras y números";
 
 export class RegisterDto {
@@ -98,4 +98,17 @@ export class LoginDto {
 
   @IsBoolean({ message: "El campo recordar debe ser verdadero o falso" })
   recordar!: boolean;
+}
+
+export class CambiarClaveDto {
+  @IsString({ message: "La clave actual es obligatoria" })
+  @Length(1, 100, { message: "La clave actual es obligatoria" })
+  clave_actual!: string;
+
+  @IsString({ message: PASSWORD_MESSAGE })
+  @MinLength(8, { message: PASSWORD_MESSAGE })
+  @MaxLength(100, { message: PASSWORD_MESSAGE })
+  @Matches(/[A-Za-z]/, { message: PASSWORD_MESSAGE })
+  @Matches(/\d/, { message: PASSWORD_MESSAGE })
+  clave_nueva!: string;
 }

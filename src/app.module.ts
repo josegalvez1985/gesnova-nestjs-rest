@@ -18,6 +18,7 @@ import { ProveedoresModule } from "./proveedores/proveedores.module";
 import { ServiciosModule } from "./servicios/servicios.module";
 import { SucursalesModule } from "./sucursales/sucursales.module";
 import { TecnicosModule } from "./tecnicos/tecnicos.module";
+import { UsuariosModule } from "./usuarios/usuarios.module";
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { TecnicosModule } from "./tecnicos/tecnicos.module";
     MantenimientosModule,
     ActividadesModule,
     LecturasModule,
+    UsuariosModule,
   ],
   controllers: [AppController, DatabaseController],
   providers: [AppService],

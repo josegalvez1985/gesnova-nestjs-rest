@@ -70,6 +70,8 @@ La API queda disponible en:
 - `POST http://localhost:3000/api/auth/login` — verifica la contraseña y crea una sesión.
 - `GET http://localhost:3000/api/auth/yo` — devuelve el perfil asociado al token.
 - `POST http://localhost:3000/api/auth/logout` — elimina la sesión actual.
+- `PATCH http://localhost:3000/api/auth/clave` — cambia la propia clave (`{ clave_actual, clave_nueva }`), 204. Abierta a cualquier rol; cierra las otras sesiones. Errores siempre 400 (clave incorrecta, bloqueo, misma clave).
+- `GET|POST http://localhost:3000/api/usuarios`, `GET|PATCH /api/usuarios/:id` y `POST /api/usuarios/:id/restablecer-clave` (204) — gestión de usuarios de la empresa, solo `Administrador`. Detalle en `docs/integracion-frontend.md` (4.6.2).
 
 Ejemplo de registro:
 

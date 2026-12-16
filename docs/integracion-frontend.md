@@ -242,6 +242,32 @@ En los tres casos: limpiar la sesión local y enviar al login mostrando el mensa
 - 401 `Sesión no iniciada` si falta el header.
 - Limpiá la sesión local siempre, aunque la llamada falle (por ejemplo, sin red).
 
+### 4.6.1 `PATCH /auth/clave` (cambiar la propia clave)
+
+- Headers: `X-Gesnova-Token`. Body: `{ "clave_actual": "...", "clave_nueva": "..." }`. `clave_nueva`: 8-100 caracteres, con letras y números.
+- Cualquier usuario autenticado puede usarla (también "Solo lectura" y usuarios sin rol). Éxito: **204 sin cuerpo**.
+- Cierra las **otras** sesiones del usuario; la actual sigue válida.
+- Errores, todos 400 (nunca 401, para no cerrar la sesión en el front): `La clave actual no es correcta` (cuenta para el bloqueo del login: 5 fallos, 15 minutos), `Ingreso bloqueado por 5 intentos fallidos. Probá de nuevo en 15 minutos.`, `La nueva clave debe ser distinta de la actual`, y los de validación (`La contraseña debe tener entre 8 y 100 caracteres, con letras y números`, `La clave actual es obligatoria`).
+
+### 4.6.2 Usuarios: `/usuarios` (solo Administrador)
+
+Otros roles reciben 403 `No tenés permiso para esta acción`. Un `:id` de otra empresa responde 404 `No se encontró el registro`. Salida siempre `{ id, nombre, username, email, rol_id, rol, estado, ultimo_acceso, creado_en }` (`estado`: `Activo` | `Suspendido`).
+
+| Método y ruta | Body | Respuesta |
+| --- | --- | --- |
+| `GET /usuarios` | n/a | 200 array ordenado por nombre |
+| `GET /usuarios/:id` | n/a | 200 objeto |
+| `POST /usuarios` | `{ nombre, username, email, rol_id, clave }` | 201 objeto |
+| `PATCH /usuarios/:id` | parcial: `nombre`, `username`, `email`, `rol_id`, `estado` (`{}` da 400 `No hay campos para actualizar`; `clave` no se acepta) | 200 objeto |
+| `POST /usuarios/:id/restablecer-clave` | `{ clave_nueva }` | 204 sin cuerpo |
+
+- Validación de `nombre`, `username`, `email` y clave: mismas reglas y mensajes que `POST /auth/registro`. `rol_id` obligatorio al crear (`El rol es obligatorio`); si no existe, 400 `El rol no existe`.
+- 409 `El usuario o el email ya está en uso` (username o email duplicado, sin distinguir mayúsculas, en toda la base).
+- 409 `No podés cambiar tu propio rol` y 409 `No podés suspender tu propio usuario`.
+- Suspender cierra todas sus sesiones. Reactivar y restablecer clave ponen el contador de intentos en 0 y quitan el bloqueo.
+- Restablecer clave de otro usuario cierra todas sus sesiones; si es el propio administrador, cierra sus otras sesiones y conserva la actual.
+- La clave se define al crear o restablecer; no hay correo ni cambio obligatorio (`cambiar_clave` sigue en `false`).
+
 ### 4.7 Endpoints de negocio (CRUD)
 
 Todos exigen `X-Gesnova-Token` y un usuario **con rol asignado** (si no: 403, ver sección 3). La empresa sale **siempre de la sesión**: nunca se envía `empresa_id` (si se manda, 400 `El campo "empresa_id" no está permitido`). Un `:id` de otra empresa responde 404 igual que uno inexistente. El rol "Solo lectura" solo puede hacer GET (en POST/PATCH/DELETE recibe 403 `No tenés permiso para esta acción`) y `PATCH /empresa` es solo para Administrador; para el resto, cualquier otro rol puede usarlos (matriz de permisos pendiente).

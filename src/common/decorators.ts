@@ -36,12 +36,20 @@ export const EmpresaId = createParamDecorator(
 );
 
 /** Empresa y usuario de la sesión, para las escrituras y la bitácora. */
-export type ContextoSesion = { empresaId: number; usuarioId: number };
+export type ContextoSesion = {
+  empresaId: number;
+  usuarioId: number;
+  sesionId: number;
+};
 
 export const Contexto = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): ContextoSesion => {
     const usuario = ctx.switchToHttp().getRequest().usuario;
-    return { empresaId: usuario.empresa_id, usuarioId: usuario.usuario_id };
+    return {
+      empresaId: usuario.empresa_id,
+      usuarioId: usuario.usuario_id,
+      sesionId: usuario.sesion_id,
+    };
   },
 );
 
